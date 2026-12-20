@@ -61,6 +61,6 @@ Click the **Save** button in the top-right toolbar to open the centered Save & L
 
 ```text
 .
-├── strategic_hex_map_playground.html   # Complete self-contained application (HTML, CSS, JS)
-└── README.md                           # Documentation
+├── index.html   # Complete self-contained application (HTML, CSS, JS)
+└── README.md    # Documentation
 ```
