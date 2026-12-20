@@ -22,10 +22,8 @@ HexForge is a lightweight, self-contained, single-file HTML5 web application for
 No build step, package manager, or server is required.
 
 1. Download or clone this repository.
-2. Open `strategic_hex_map_playground.html` in any modern web browser.
+2. Open `index.html` in any modern web browser.
 3. Start painting biomes, drawing roads and border rivers, or click **Generate** to create a procedural map.
-
-*(Optional)* Enable **GitHub Pages** in your repository settings to run HexForge directly in the browser from your repo URL.
 
 ## Controls & Shortcuts
 
