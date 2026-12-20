@@ -1,0 +1,2964 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>HexForge — Strategic Hexagonal Map Playground</title>
+<style>
+  /* =====================================================================
+     DESIGN TOKENS — Dark Slate-Charcoal Cartographic Tabletop Aesthetic
+     Zero external dependencies, crisp system typography & tactile surfaces
+     ===================================================================== */
+  :root {
+    --bg-canvas: #141921;
+    --bg-panel: rgba(24, 30, 39, 0.94);
+    --bg-panel-solid: #181e27;
+    --bg-elevated: #212936;
+    --bg-hover: #2a3444;
+    --bg-active: #324056;
+    --border: rgba(148, 163, 184, 0.16);
+    --border-strong: rgba(148, 163, 184, 0.30);
+    --text-primary: #eef2f7;
+    --text-secondary: #9fb0c7;
+    --text-muted: #6f8098;
+    --accent: #e0a84b;
+    --accent-soft: rgba(224, 168, 75, 0.16);
+    --accent-border: rgba(224, 168, 75, 0.55);
+    --emerald: #4ade80;
+    --sky: #38bdf8;
+    --rose: #fb7185;
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
+    --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.28);
+    --radius: 10px;
+    --radius-sm: 7px;
+    --topbar-h: 52px;
+    --left-w: 280px;
+    --right-w: 290px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* Layout Shell */
+  #app {
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Top Toolbar */
+  #topbar {
+    height: var(--topbar-h);
+    min-height: var(--topbar-h);
+    background: var(--bg-panel-solid);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    z-index: 40;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  #topbar::-webkit-scrollbar { display: none; }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 10px;
+    margin-right: 2px;
+    border-right: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .brand-badge {
+    width: 28px; height: 28px;
+    border-radius: 7px;
+    background: linear-gradient(135deg, #e0a84b, #9c621c);
+    display: flex; align-items: center; justify-content: center;
+    color: #141921;
+    box-shadow: 0 2px 8px rgba(224, 168, 75, 0.35);
+  }
+  .brand-text { display: flex; flex-direction: column; line-height: 1.1; }
+  .brand-title { font-weight: 700; font-size: 13px; letter-spacing: 0.02em; color: var(--text-primary); }
+  .brand-sub { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+  .tb-group {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 3px;
+    flex-shrink: 0;
+  }
+  .tb-spacer { flex: 1; min-width: 8px; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.14s, color 0.14s, border-color 0.14s, transform 0.08s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .btn:active { transform: translateY(1px); }
+  .btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+  .btn.toggle-on {
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--sky);
+    border-color: rgba(56, 189, 248, 0.4);
+  }
+  .btn.primary {
+    background: linear-gradient(135deg, #e0a84b, #c5882b);
+    color: #141921;
+    font-weight: 600;
+  }
+  .btn.primary:hover { filter: brightness(1.08); color: #141921; }
+  .btn.icon-only { width: 28px; padding: 0; }
+  .btn:disabled { opacity: 0.35; pointer-events: none; }
+  .btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+  /* Main Workspace */
+  #workspace {
+    position: relative;
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 45%, #1c2430 0%, #11161d 100%);
+  }
+
+  /* Collapsible Sidebars */
+  .sidebar {
+    position: relative;
+    height: 100%;
+    background: var(--bg-panel);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    display: flex;
+    flex-direction: column;
+    z-index: 25;
+    transition: width 0.2s ease, opacity 0.2s ease;
+    overflow: hidden;
+  }
+  #left-panel {
+    width: var(--left-w);
+    min-width: var(--left-w);
+    border-right: 1px solid var(--border);
+  }
+  #right-panel {
+    width: var(--right-w);
+    min-width: var(--right-w);
+    border-left: 1px solid var(--border);
+  }
+  .sidebar.collapsed {
+    width: 0 !important;
+    min-width: 0 !important;
+    border: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .panel-header {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .panel-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-secondary);
+  }
+
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 8px 10px 6px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .tab {
+    flex: 1;
+    height: 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s;
+  }
+  .tab:hover { color: var(--text-primary); background: var(--bg-hover); }
+  .tab.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+
+  .search-wrap {
+    padding: 8px 10px 4px;
+    flex-shrink: 0;
+  }
+  .search-input, .text-input, .select-input, .textarea-input {
+    width: 100%;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    padding: 6px 9px;
+    outline: none;
+    user-select: text;
+    transition: border-color 0.14s;
+  }
+  .search-input:focus, .text-input:focus, .select-input:focus, .textarea-input:focus {
+    border-color: var(--accent-border);
+  }
+  .textarea-input { resize: vertical; min-height: 58px; line-height: 1.4; }
+
+  .panel-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 10px 14px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148,163,184,0.25) transparent;
+  }
+  .panel-scroll::-webkit-scrollbar { width: 6px; }
+  .panel-scroll::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.25); border-radius: 3px; }
+
+  /* Biome Categories & Cards */
+  .cat-header {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    margin: 10px 2px 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cat-header::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .cat-header:first-child { margin-top: 2px; }
+
+  .biome-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .biome-card {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 6px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.14s;
+    text-align: left;
+    color: var(--text-primary);
+  }
+  .biome-card:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+  .biome-card.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    box-shadow: 0 0 0 1px rgba(224,168,75,0.2);
+  }
+  .biome-card canvas {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+  .biome-meta { min-width: 0; flex: 1; }
+  .biome-name {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .biome-pips {
+    display: flex;
+    gap: 4px;
+    margin-top: 3px;
+    font-size: 9.5px;
+    font-family: var(--mono);
+    color: var(--text-muted);
+  }
+  .pip {
+    background: rgba(15, 23, 42, 0.55);
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+  .pip.mp { color: #93c5fd; }
+  .pip.def { color: #86efac; }
+  .pip.imp { color: #fda4af; }
+
+  /* Feature Cards */
+  .feature-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .feature-card {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 8px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    color: var(--text-primary);
+    font-size: 11.5px;
+    font-weight: 500;
+    transition: all 0.14s;
+  }
+  .feature-card:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+  .feature-card.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
+  }
+  .feature-icon {
+    width: 24px; height: 24px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.5);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  /* Center Canvas Container */
+  #canvas-wrap {
+    position: relative;
+    flex: 1;
+    height: 100%;
+    overflow: hidden;
+    cursor: crosshair;
+  }
+  #canvas-wrap.pan-cursor { cursor: grab; }
+  #canvas-wrap.panning { cursor: grabbing; }
+  #canvas-wrap.select-cursor { cursor: default; }
+  #canvas-wrap.eyedrop-cursor { cursor: copy; }
+
+  #map-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+
+  /* Floating Overlay Chips */
+  .hud-chip {
+    position: absolute;
+    background: rgba(20, 25, 33, 0.88);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    box-shadow: var(--shadow-sm);
+    pointer-events: none;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11.5px;
+  }
+  #hover-chip {
+    bottom: 12px;
+    left: 12px;
+    max-width: calc(100% - 24px);
+    flex-wrap: wrap;
+  }
+  #zoom-chip {
+    bottom: 12px;
+    right: 12px;
+    pointer-events: auto;
+    gap: 6px;
+    padding: 4px 8px;
+  }
+  #shortcut-chip {
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    padding: 4px 10px;
+    gap: 10px;
+  }
+  .kbd {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+  }
+  .coord-badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+
+  /* Inspector Sections */
+  .section {
+    background: rgba(15, 20, 28, 0.45);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+  .section-title {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .stat-box {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px;
+    text-align: center;
+  }
+  .stat-val {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+  .stat-lbl {
+    font-size: 9.5px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-top: 1px;
+  }
+  .hex-hero {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .hex-hero canvas { width: 52px; height: 52px; flex-shrink: 0; }
+  .hex-hero-title { font-size: 14px; font-weight: 700; color: var(--text-primary); line-height: 1.2; }
+  .hex-hero-sub { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+
+  .field-label {
+    display: block;
+    font-size: 10.5px;
+    color: var(--text-muted);
+    margin: 8px 0 4px;
+    font-weight: 600;
+  }
+
+  /* Distribution Bars */
+  .dist-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 5px;
+    font-size: 11px;
+  }
+  .dist-swatch { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+  .dist-name { width: 92px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
+  .dist-bar-bg { flex: 1; height: 6px; background: var(--bg-elevated); border-radius: 3px; overflow: hidden; }
+  .dist-bar-fill { height: 100%; border-radius: 3px; }
+  .dist-pct { width: 34px; text-align: right; font-family: var(--mono); font-size: 10.5px; color: var(--text-muted); }
+
+  /* Dropdown Menu */
+  .dropdown { position: relative; }
+  .menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 195px;
+    background: var(--bg-panel-solid);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    box-shadow: var(--shadow-lg);
+    padding: 5px;
+    display: none;
+    z-index: 60;
+  }
+  .menu.open { display: block; }
+  .menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .menu-item:hover { background: var(--bg-hover); }
+  .menu-item.danger { color: var(--rose); }
+  .menu-sep { height: 1px; background: var(--border); margin: 4px 0; }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 11, 16, 0.72);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 100%;
+    max-width: 440px;
+    background: var(--bg-panel-solid);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+  }
+  .modal-header {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .modal-title { font-size: 14px; font-weight: 700; }
+  .modal-body { padding: 14px 16px; max-height: 70vh; overflow-y: auto; }
+  .modal-footer {
+    padding: 11px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .slider-row { margin-bottom: 12px; }
+  .slider-head {
+    display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 4px; color: var(--text-secondary);
+  }
+  .slider-val { font-family: var(--mono); color: var(--accent); }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .save-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .save-actions .btn {
+    height: 36px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+  }
+  .save-actions .btn:hover { background: var(--bg-hover); }
+  .save-actions .btn.primary {
+    background: linear-gradient(135deg, #e0a84b, #c5882b);
+    color: #141921;
+    border-color: transparent;
+  }
+  .drop-zone {
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 8px;
+    padding: 12px;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    margin-bottom: 12px;
+    background: rgba(15, 20, 28, 0.35);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--text-primary);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Sidebar Collapse Floating Handles on Mobile/Desktop */
+  @media (max-width: 980px) {
+    #shortcut-chip { display: none; }
+    #left-panel, #right-panel {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      box-shadow: var(--shadow-lg);
+    }
+    #left-panel { left: 0; }
+    #right-panel { right: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- ======================= TOP FLOATING TOOLBAR ======================= -->
+  <header id="topbar">
+    <div class="brand">
+      <div class="brand-badge" title="HexForge Strategic Map Playground">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round">
+          <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/>
+          <path d="M12 7l5 3v4l-5 3-5-3v-4l5-3z" fill="currentColor" fill-opacity="0.28"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-title">HexForge</span>
+        <span class="brand-sub">Cartography Lab</span>
+      </div>
+    </div>
+
+    <!-- Toggle Left Sidebar -->
+    <button class="btn icon-only" id="btn-toggle-left" title="Toggle Biome Palette">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+    </button>
+
+    <!-- Primary Tools -->
+    <div class="tb-group" id="tool-group">
+      <button class="btn active" data-tool="paint" title="Paint Brush (B)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 3l3 3-9.5 9.5L8 16l.5-3.5L18 3z"/><path d="M4 20c1.5-1 2.5-2.5 2.5-4.5"/></svg>
+        <span>Paint</span>
+      </button>
+      <button class="btn icon-only" data-tool="select" title="Inspect / Select (V)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4l7.5 16 2.5-6.5L20.5 11 4 4z"/></svg>
+      </button>
+      <button class="btn icon-only" data-tool="fill" title="Flood Fill (G)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 11l-8-8-8.5 8.5a2.1 2.1 0 000 3l5 5a2.1 2.1 0 003 0L19 11z"/><path d="M5 2l5 5"/><path d="M2 13h15"/><path d="M21 16.5c0 1.4-1.1 2.5-2.5 2.5S16 17.9 16 16.5c0-1.4 2.5-4 2.5-4s2.5 2.6 2.5 4z"/></svg>
+      </button>
+      <button class="btn icon-only" data-tool="eyedropper" title="Eyedropper (I or Alt+Click)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3 3"/><path d="M19.5 3.5a2.1 2.1 0 013 3L19 10l-5-5 3.5-3.5z"/></svg>
+      </button>
+      <button class="btn icon-only" data-tool="feature" title="Stamp Feature / Resource (F)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 6 6.5.9-4.7 4.6 1.1 6.5L12 17l-5.9 3 1.1-6.5L2.5 8.9 9 8l3-6z"/></svg>
+      </button>
+      <button class="btn icon-only" data-tool="road" title="Paint Connected Roads (R)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20L9 4M20 20L15 4M12 6v2M12 11v2M12 16v2"/></svg>
+      </button>
+      <button class="btn icon-only" data-tool="river" title="Paint Winding Rivers (W)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12c2.5-3 5-3 7.5 0s5 3 7.5 0 4-2 5-1"/><path d="M2 17c2.5-3 5-3 7.5 0s5 3 7.5 0 4-2 5-1"/></svg>
+      </button>
+      <button class="btn icon-only" data-tool="border_river" title="Draw Hex Border River (T)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5" stroke-opacity="0.45"/><path d="M12 3l8 4.5v9" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round"/></svg>
+      </button>
+      <button class="btn icon-only" data-tool="eraser" title="Erase Feature / Road / River (E)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 20H7L3 16a2 2 0 010-2.8L13.2 3a2 2 0 012.8 0l5 5a2 2 0 010 2.8L11.8 20"/></svg>
+      </button>
+      <button class="btn icon-only" data-tool="path" title="A* Pathfinding / Measure (P)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 16.5c3-2 4-7 7-9" stroke-dasharray="3 2"/></svg>
+      </button>
+      <button class="btn icon-only" data-tool="pan" title="Pan Camera (H or Space+Drag)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 00-4 0v5M14 10V4a2 2 0 00-4 0v6M10 10.5V6a2 2 0 00-4 0v8l-1.5-1.5a2 2 0 00-2.8 2.8l4.5 4.7a4 4 0 002.8 1.2h4a4 4 0 004-4v-6a2 2 0 00-4 0"/></svg>
+      </button>
+    </div>
+
+    <!-- Brush Size -->
+    <div class="tb-group" id="brush-group" title="Brush Radius">
+      <button class="btn active" data-brush="0">1</button>
+      <button class="btn" data-brush="1">7</button>
+      <button class="btn" data-brush="2">19</button>
+    </div>
+
+    <!-- Undo / Redo -->
+    <div class="tb-group">
+      <button class="btn icon-only" id="btn-undo" title="Undo (Ctrl+Z)" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 00-9-9 9 9 0 00-6 2.3L3 13"/></svg>
+      </button>
+      <button class="btn icon-only" id="btn-redo" title="Redo (Ctrl+Y)" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 019-9 9 9 0 016 2.3l3 2.7"/></svg>
+      </button>
+    </div>
+
+    <!-- View Toggles -->
+    <div class="tb-group">
+      <button class="btn toggle-on" id="tog-grid" title="Toggle Grid Lines">Grid</button>
+      <button class="btn" id="tog-coords" title="Toggle Axial Coords (q,r)">q,r</button>
+      <button class="btn toggle-on" id="tog-relief" title="Toggle 2.5D Relief Shadows">Relief</button>
+      <button class="btn toggle-on" id="tog-features" title="Toggle Features & Roads">Icons</button>
+      <button class="btn" id="tog-sight" title="Toggle Line-of-Sight Ring">LoS</button>
+      <button class="btn" id="tog-orient" title="Switch Flat-Top / Pointy-Top">Flat</button>
+    </div>
+
+    <div class="tb-spacer"></div>
+
+    <!-- Generate & Export -->
+    <button class="btn primary" id="btn-generate" title="Open Procedural Map Generator">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+      <span>Generate</span>
+    </button>
+
+    <button class="btn icon-only" id="btn-fit" title="Fit Map to View">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+    </button>
+
+    <button class="btn" id="btn-save-modal" title="Save / Load Map (JSON &amp; PNG)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span>Save</span>
+    </button>
+
+    <!-- Toggle Right Sidebar -->
+    <button class="btn icon-only" id="btn-toggle-right" title="Toggle Inspector Panel">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+    </button>
+  </header>
+
+  <!-- ======================= WORKSPACE ======================= -->
+  <div id="workspace">
+    <!-- Left Collapsible Palette Sidebar -->
+    <aside class="sidebar" id="left-panel">
+      <div class="panel-header">
+        <span class="panel-title">Palette</span>
+        <span style="font-size:10px;color:var(--text-muted);" id="palette-count">20 biomes</span>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="biomes">Biomes</button>
+        <button class="tab" data-tab="features">Features &amp; Paths</button>
+      </div>
+      <div class="search-wrap" id="biome-search-wrap">
+        <input class="search-input" id="biome-search" type="text" placeholder="Search biomes (e.g. bamboo, steppe)..." />
+      </div>
+      <div class="panel-scroll" id="left-biomes-body"></div>
+      <div class="panel-scroll" id="left-features-body" style="display:none;"></div>
+    </aside>
+
+    <!-- Center Interactive Canvas -->
+    <main id="canvas-wrap">
+      <canvas id="map-canvas"></canvas>
+
+      <div class="hud-chip" id="shortcut-chip">
+        <span><span class="kbd">B</span> Paint</span>
+        <span><span class="kbd">R</span> Road</span>
+        <span><span class="kbd">W</span> River</span>
+        <span><span class="kbd">T</span> Border River</span>
+        <span><span class="kbd">P</span> Path</span>
+        <span><span class="kbd">Space</span> Pan</span>
+        <span><span class="kbd">Alt</span> Pick</span>
+      </div>
+
+      <div class="hud-chip" id="hover-chip">
+        <span style="color:var(--text-muted);">Hover a hex to inspect</span>
+      </div>
+
+      <div class="hud-chip" id="zoom-chip">
+        <button class="btn icon-only" id="btn-zoom-out" style="height:22px;width:22px;" title="Zoom Out">−</button>
+        <span id="zoom-pct" style="font-family:var(--mono);min-width:40px;text-align:center;">100%</span>
+        <button class="btn icon-only" id="btn-zoom-in" style="height:22px;width:22px;" title="Zoom In">+</button>
+      </div>
+    </main>
+
+    <!-- Right Collapsible Inspector Panel -->
+    <aside class="sidebar" id="right-panel">
+      <div class="panel-header">
+        <span class="panel-title">Inspector &amp; Strategy</span>
+        <span class="coord-badge" id="insp-coords">–</span>
+      </div>
+      <div class="panel-scroll" id="inspector-body">
+        <!-- Selected Hex Card -->
+        <div class="section" id="insp-hex-section">
+          <div class="hex-hero">
+            <canvas id="insp-preview" width="104" height="104"></canvas>
+            <div>
+              <div class="hex-hero-title" id="insp-biome-name">No Hex Selected</div>
+              <div class="hex-hero-sub" id="insp-biome-cat">Click a hex to inspect details</div>
+              <div class="hex-hero-sub" id="insp-feature-label" style="color:var(--accent);margin-top:3px;"></div>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-box"><div class="stat-val" id="st-mp">–</div><div class="stat-lbl">Move Cost</div></div>
+            <div class="stat-box"><div class="stat-val" id="st-def">–</div><div class="stat-lbl">Defense</div></div>
+            <div class="stat-box"><div class="stat-val" id="st-vis">–</div><div class="stat-lbl">Conceal</div></div>
+            <div class="stat-box"><div class="stat-val" id="st-food">–</div><div class="stat-lbl">Food</div></div>
+            <div class="stat-box"><div class="stat-val" id="st-prod">–</div><div class="stat-lbl">Prod</div></div>
+            <div class="stat-box"><div class="stat-val" id="st-trade">–</div><div class="stat-lbl">Trade</div></div>
+          </div>
+
+          <label class="field-label" for="insp-name-input">Custom Hex Name</label>
+          <input class="text-input" id="insp-name-input" type="text" placeholder="e.g. Emerald Pass, Old Ford..." />
+          <label class="field-label" for="insp-notes-input">Tactical Notes</label>
+          <textarea class="textarea-input" id="insp-notes-input" placeholder="Record ambush points, supply lines, lore..."></textarea>
+        </div>
+
+        <!-- A* Pathfinding & Unit Profile -->
+        <div class="section">
+          <div class="section-title">
+            <span>A* Route Planner</span>
+            <button class="btn" id="btn-clear-path" style="height:20px;padding:0 6px;font-size:10px;">Clear</button>
+          </div>
+          <label class="field-label" style="margin-top:0;">Unit Profile</label>
+          <select class="select-input" id="unit-profile">
+            <option value="infantry">Infantry (Balanced, struggles in wetlands)</option>
+            <option value="cavalry">Cavalry (Fast on steppe/meadow, slow in woods)</option>
+            <option value="ranger">Ranger / Scout (Agile in forest &amp; bamboo)</option>
+            <option value="naval">Naval Vessel (Water, coast, reef &amp; lake)</option>
+          </select>
+          <div id="path-summary" style="margin-top:8px;font-size:11.5px;color:var(--text-secondary);">
+            Switch to <b>Path Measure (P)</b> and click Start then Destination hexes.
+          </div>
+        </div>
+
+        <!-- Live Biome Distribution -->
+        <div class="section">
+          <div class="section-title">
+            <span>Biome Distribution</span>
+            <span id="dist-total" style="font-family:var(--mono);font-size:10px;">0 hexes</span>
+          </div>
+          <div id="dist-chart"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- ======================= PROCEDURAL GENERATOR MODAL ======================= -->
+<div class="modal-backdrop" id="gen-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">Procedural Map Generator</span>
+      <button class="btn icon-only" id="gen-close">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="row-2" style="margin-bottom:12px;">
+        <div>
+          <label class="field-label" style="margin-top:0;">Map Preset</label>
+          <select class="select-input" id="gen-preset">
+            <option value="continents">Continents</option>
+            <option value="archipelago">Archipelago</option>
+            <option value="highland">Highland Valley</option>
+            <option value="pangaea">Pangaea</option>
+            <option value="basin">River Basin</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" style="margin-top:0;">Map Dimensions</label>
+          <select class="select-input" id="gen-size">
+            <option value="20x14">Compact (20×14)</option>
+            <option value="32x22" selected>Standard (32×22)</option>
+            <option value="48x32">Large (48×32)</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:12px;">
+        <div style="flex:1;">
+          <label class="field-label" style="margin-top:0;">Noise Seed</label>
+          <input class="text-input" id="gen-seed" type="number" value="4207" />
+        </div>
+        <button class="btn" id="gen-rand-seed" style="height:31px;">Randomize</button>
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-head"><span>Elevation Bias</span><span class="slider-val" id="val-elev">0.00</span></div>
+        <input type="range" id="gen-elev" min="-0.35" max="0.35" step="0.02" value="0.02" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>Moisture Level</span><span class="slider-val" id="val-moist">0.05</span></div>
+        <input type="range" id="gen-moist" min="-0.30" max="0.35" step="0.02" value="0.05" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>Temperature / Latitude</span><span class="slider-val" id="val-temp">0.00</span></div>
+        <input type="range" id="gen-temp" min="-0.35" max="0.35" step="0.02" value="0.00" />
+      </div>
+      <div class="slider-row" style="margin-bottom:0;">
+        <div class="slider-head"><span>Forest Density</span><span class="slider-val" id="val-forest">0.12</span></div>
+        <input type="range" id="gen-forest" min="-0.25" max="0.35" step="0.02" value="0.12" />
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" id="gen-cancel">Cancel</button>
+      <button class="btn primary" id="gen-apply">Generate World</button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= SAVE / LOAD MODAL ======================= -->
+<div class="modal-backdrop" id="save-modal">
+  <div class="modal" style="max-width:480px;">
+    <div class="modal-header">
+      <span class="modal-title">Save &amp; Load Map</span>
+      <button class="btn icon-only" id="save-close">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="save-actions">
+        <button class="btn primary" id="act-export-json">Export Map JSON</button>
+        <button class="btn" id="act-import-json">Load JSON File</button>
+        <button class="btn" id="act-export-png">Export High-Res PNG</button>
+        <button class="btn" id="act-copy-json">Copy JSON to Clipboard</button>
+      </div>
+
+      <div class="drop-zone" id="json-drop-zone">
+        Drop a <b>.json</b> map file here, or click to browse
+      </div>
+
+      <label class="field-label" for="save-json-textarea" style="margin-top:0;">Paste or Inspect Map JSON</label>
+      <textarea class="textarea-input" id="save-json-textarea" style="font-family:var(--mono);font-size:11px;min-height:92px;" placeholder='Paste exported HexForge JSON here and click "Load JSON Text"...'></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+        <button class="btn" id="act-load-json-text">Load JSON Text</button>
+      </div>
+
+      <div class="menu-sep" style="margin:12px 0;"></div>
+      <div class="row-2">
+        <button class="btn" id="act-new-blank" style="border:1px solid var(--border);background:var(--bg-elevated);">New Blank Meadow</button>
+        <button class="btn" id="act-reset-showcase" style="border:1px solid rgba(251,113,133,0.4);color:var(--rose);background:var(--bg-elevated);">Reset Showcase</button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" id="save-done">Close</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="json-file-input" accept=".json" style="display:none;" />
+<div id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =====================================================================
+     1. BIOME & FEATURE DEFINITIONS (20 rich biomes + 13 features)
+     ===================================================================== */
+  const BIOMES = [
+    // Water & Coast
+    { id: 'deep_ocean', name: 'Deep Ocean', cat: 'Water & Coast', color: '#1b3556', edge: '#13263e', elev: 0.0, mp: 1, def: 0, vis: 'Open', food: 1, prod: 0, trade: 2, water: true, passable: false },
+    { id: 'shallow_sea', name: 'Shallow Sea', cat: 'Water & Coast', color: '#2b6f8a', edge: '#1e5065', elev: 0.05, mp: 1, def: 0, vis: 'Open', food: 2, prod: 0, trade: 3, water: true, passable: false },
+    { id: 'coral_reef', name: 'Coral Reef', cat: 'Water & Coast', color: '#2d9398', edge: '#206e72', elev: 0.08, mp: 2, def: 10, vis: 'Open', food: 2, prod: 1, trade: 2, water: true, passable: false },
+    { id: 'lake', name: 'Freshwater Lake', cat: 'Water & Coast', color: '#3375a6', edge: '#25567b', elev: 0.12, mp: 1, def: 0, vis: 'Open', food: 3, prod: 0, trade: 2, water: true, passable: false },
+
+    // Grasslands & Wetlands
+    { id: 'steppe', name: 'Temperate Steppe', cat: 'Grasslands & Wetlands', color: '#9c9652', edge: '#7a753d', elev: 0.28, mp: 1, def: 0, vis: 'Open', food: 2, prod: 1, trade: 2, water: false, passable: true },
+    { id: 'meadow', name: 'Meadow', cat: 'Grasslands & Wetlands', color: '#6ba353', edge: '#4f7c3c', elev: 0.24, mp: 1, def: 5, vis: 'Open', food: 3, prod: 1, trade: 2, water: false, passable: true },
+    { id: 'savanna', name: 'Savanna', cat: 'Grasslands & Wetlands', color: '#b59449', edge: '#8b7034', elev: 0.26, mp: 1, def: 5, vis: 'Light', food: 2, prod: 1, trade: 2, water: false, passable: true },
+    { id: 'wetland', name: 'Wetland / Marsh', cat: 'Grasslands & Wetlands', color: '#4d7362', edge: '#365246', elev: 0.16, mp: 3, def: 20, vis: 'Medium', food: 2, prod: 1, trade: 0, water: false, passable: true },
+
+    // Forests & Jungles
+    { id: 'tropical_forest', name: 'Tropical Forest', cat: 'Forests & Jungles', color: '#2b6b3b', edge: '#1d4d29', elev: 0.34, mp: 3, def: 35, vis: 'Dense', food: 2, prod: 2, trade: 1, water: false, passable: true },
+    { id: 'bamboo_forest', name: 'Bamboo Forest', cat: 'Forests & Jungles', color: '#4b8f5e', edge: '#346943', elev: 0.36, mp: 2, def: 30, vis: 'Dense', food: 2, prod: 3, trade: 2, water: false, passable: true },
+    { id: 'moist_forest', name: 'Wet / Moist Forest', cat: 'Forests & Jungles', color: '#336b60', edge: '#224c44', elev: 0.38, mp: 2, def: 30, vis: 'Dense', food: 2, prod: 2, trade: 1, water: false, passable: true },
+    { id: 'alpine_forest', name: 'Evergreen Alpine', cat: 'Forests & Jungles', color: '#2f5748', edge: '#1f3d32', elev: 0.56, mp: 2, def: 30, vis: 'Medium', food: 1, prod: 3, trade: 1, water: false, passable: true },
+    { id: 'woodland', name: 'Temperate Woodland', cat: 'Forests & Jungles', color: '#4f7f44', edge: '#385d30', elev: 0.34, mp: 2, def: 20, vis: 'Medium', food: 2, prod: 2, trade: 1, water: false, passable: true },
+
+    // Arid & Highlands
+    { id: 'desert', name: 'Desert / Dunes', cat: 'Arid & Highlands', color: '#c8a86b', edge: '#9d824e', elev: 0.25, mp: 2, def: 0, vis: 'Open', food: 0, prod: 1, trade: 1, water: false, passable: true },
+    { id: 'scrubland', name: 'Scrubland / Badlands', cat: 'Arid & Highlands', color: '#9e6b4f', edge: '#784e38', elev: 0.42, mp: 2, def: 15, vis: 'Light', food: 1, prod: 2, trade: 1, water: false, passable: true },
+    { id: 'highland', name: 'Highland Hills', cat: 'Arid & Highlands', color: '#7c7e6a', edge: '#5b5d4d', elev: 0.62, mp: 2, def: 25, vis: 'High', food: 1, prod: 3, trade: 1, water: false, passable: true },
+
+    // Alpine & Polar
+    { id: 'tundra', name: 'Tundra / Permafrost', cat: 'Alpine & Polar', color: '#7a8a8e', edge: '#5a686b', elev: 0.46, mp: 2, def: 10, vis: 'Open', food: 1, prod: 1, trade: 0, water: false, passable: true },
+    { id: 'glacial', name: 'Glacial / Snowfield', cat: 'Alpine & Polar', color: '#cddce8', edge: '#9db3c4', elev: 0.66, mp: 2, def: 5, vis: 'Open', food: 0, prod: 0, trade: 0, water: false, passable: true },
+    { id: 'alpine_peaks', name: 'Alpine Peaks', cat: 'Alpine & Polar', color: '#5f6873', edge: '#424952', elev: 0.92, mp: 99, def: 50, vis: 'Block', food: 0, prod: 2, trade: 0, water: false, passable: false },
+
+    // Strategic Special
+    { id: 'volcanic', name: 'Volcanic Wastes', cat: 'Strategic Special', color: '#3b3536', edge: '#262122', elev: 0.72, mp: 3, def: 20, vis: 'Light', food: 0, prod: 4, trade: 0, water: false, passable: true }
+  ];
+
+  const BIOME_MAP = Object.fromEntries(BIOMES.map(b => [b.id, b]));
+  const BIOME_CATEGORIES = [...new Set(BIOMES.map(b => b.cat))];
+
+  const FEATURES = [
+    // Structures
+    { id: 'settlement', name: 'Settlement', cat: 'Structures', color: '#f3d28f' },
+    { id: 'citadel', name: 'Citadel', cat: 'Structures', color: '#cbd5e1' },
+    { id: 'watchtower', name: 'Watchtower', cat: 'Structures', color: '#e2e8f0' },
+    { id: 'port', name: 'Port / Dock', cat: 'Structures', color: '#7dd3fc' },
+    { id: 'ruins', name: 'Ancient Ruins', cat: 'Structures', color: '#c4b5fd' },
+    { id: 'farm', name: 'Farmstead', cat: 'Structures', color: '#fde047' },
+    { id: 'mine', name: 'Mine / Quarry', cat: 'Structures', color: '#fdba74' },
+    // Resources
+    { id: 'timber', name: 'Timber', cat: 'Resources', color: '#86efac' },
+    { id: 'iron', name: 'Iron Ore', cat: 'Resources', color: '#94a3b8' },
+    { id: 'gold', name: 'Gold Vein', cat: 'Resources', color: '#facc15' },
+    { id: 'grain', name: 'Grain', cat: 'Resources', color: '#fcd34d' },
+    { id: 'herbs', name: 'Herbs / Spices', cat: 'Resources', color: '#f472b6' },
+    { id: 'stone', name: 'Stone', cat: 'Resources', color: '#d6d3d1' }
+  ];
+  const FEATURE_MAP = Object.fromEntries(FEATURES.map(f => [f.id, f]));
+
+  const UNIT_PROFILES = {
+    infantry: { name: 'Infantry', cost: b => b.water ? Infinity : (!b.passable ? Infinity : b.mp) },
+    cavalry: {
+      name: 'Cavalry',
+      cost: b => {
+        if (b.water || !b.passable) return Infinity;
+        if (b.id === 'steppe' || b.id === 'meadow' || b.id === 'savanna') return 1;
+        if (b.id === 'wetland' || b.id === 'tropical_forest') return 4;
+        if (b.id === 'bamboo_forest' || b.id === 'moist_forest' || b.id === 'alpine_forest') return 3;
+        return b.mp;
+      }
+    },
+    ranger: {
+      name: 'Ranger / Scout',
+      cost: b => {
+        if (b.water || !b.passable) return Infinity;
+        if (b.cat === 'Forests & Jungles') return 1.5;
+        if (b.id === 'wetland') return 2;
+        return Math.min(b.mp, 2);
+      }
+    },
+    naval: { name: 'Naval Vessel', cost: b => b.water ? (b.id === 'coral_reef' ? 2 : 1) : Infinity }
+  };
+
+  /* =====================================================================
+     2. SEEDED RNG & MULTI-OCTAVE NOISE (Value Noise + fBm)
+     ===================================================================== */
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hash2D(ix, iy, seed) {
+    let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+    h = (h ^ (h >>> 13)) | 0;
+    h = Math.imul(h, 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  function smoothstep(t) { return t * t * (3 - 2 * t); }
+  function valueNoise(x, y, seed) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = smoothstep(x - ix), fy = smoothstep(y - iy);
+    const v00 = hash2D(ix, iy, seed), v10 = hash2D(ix + 1, iy, seed);
+    const v01 = hash2D(ix, iy + 1, seed), v11 = hash2D(ix + 1, iy + 1, seed);
+    return (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
+  }
+  function fbm(x, y, seed, octaves = 4) {
+    let val = 0, amp = 0.5, freq = 1, norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += valueNoise(x * freq, y * freq, seed + i * 101) * amp;
+      norm += amp;
+      amp *= 0.5;
+      freq *= 2.02;
+    }
+    return val / norm;
+  }
+
+  /* =====================================================================
+     3. APPLICATION STATE
+     ===================================================================== */
+  const STORAGE_KEY = 'hexforge_strategic_map_v1';
+
+  const state = {
+    cols: 32,
+    rows: 22,
+    orientation: 'flat', // 'flat' | 'pointy'
+    hexSize: 30,
+    hexes: new Map(), // key "q,r" -> { q, r, col, row, biome, feature, roads: Array, rivers: Array, name, notes }
+    borderRivers: new Set(), // canonical edge keys "q1,r1|q2,r2" along hex borders
+    selectedKey: null,
+    hoverKey: null,
+    hoverEdge: null,
+    activeBiome: 'bamboo_forest',
+    activeFeature: 'settlement',
+    brushRadius: 0,
+
+    showGrid: true,
+    showCoords: false,
+    showRelief: true,
+    showFeatures: true,
+    showSight: false,
+
+    camX: 0,
+    camY: 0,
+    zoom: 1,
+
+    // Pathfinding
+    unitProfile: 'infantry',
+    pathStart: null,
+    pathEnd: null,
+    currentPath: [],
+    pathCost: 0,
+
+    // History
+    undoStack: [],
+    redoStack: [],
+    maxHistory: 40
+  };
+
+  /* =====================================================================
+     4. AXIAL <-> OFFSET <-> PIXEL HEX MATH
+     ===================================================================== */
+  const SQRT3 = Math.sqrt(3);
+  const keyOf = (q, r) => `${q},${r}`;
+
+  function offsetToAxial(col, row, orient = state.orientation) {
+    if (orient === 'flat') {
+      const q = col;
+      const r = row - ((col - (col & 1)) >> 1);
+      return { q, r };
+    } else {
+      const q = col - ((row - (row & 1)) >> 1);
+      const r = row;
+      return { q, r };
+    }
+  }
+
+  function hexToPixel(q, r, size = state.hexSize, orient = state.orientation) {
+    if (orient === 'flat') {
+      return {
+        x: size * (1.5 * q),
+        y: size * (SQRT3 / 2 * q + SQRT3 * r)
+      };
+    } else {
+      return {
+        x: size * (SQRT3 * q + SQRT3 / 2 * r),
+        y: size * (1.5 * r)
+      };
+    }
+  }
+
+  function pixelToHex(x, y, size = state.hexSize, orient = state.orientation) {
+    let q, r;
+    if (orient === 'flat') {
+      q = (2 / 3 * x) / size;
+      r = (-1 / 3 * x + SQRT3 / 3 * y) / size;
+    } else {
+      q = (SQRT3 / 3 * x - 1 / 3 * y) / size;
+      r = (2 / 3 * y) / size;
+    }
+    return axialRound(q, r);
+  }
+
+  function axialRound(qf, rf) {
+    const sf = -qf - rf;
+    let q = Math.round(qf), r = Math.round(rf), s = Math.round(sf);
+    const dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(s - sf);
+    if (dq > dr && dq > ds) q = -r - s;
+    else if (dr > ds) r = -q - s;
+    return { q, r };
+  }
+
+  const DIRS = [
+    [1, 0], [1, -1], [0, -1],
+    [-1, 0], [-1, 1], [0, 1]
+  ];
+
+  function hexDistance(a, b) {
+    return (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2;
+  }
+
+  function getNeighbors(q, r) {
+    const res = [];
+    for (let i = 0; i < 6; i++) {
+      const nq = q + DIRS[i][0], nr = r + DIRS[i][1];
+      const k = keyOf(nq, nr);
+      if (state.hexes.has(k)) res.push({ hex: state.hexes.get(k), dir: i, key: k });
+    }
+    return res;
+  }
+
+  function getHexesInRadius(q, r, radius) {
+    const out = [];
+    for (let dq = -radius; dq <= radius; dq++) {
+      for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {
+        const k = keyOf(q + dq, r + dr);
+        if (state.hexes.has(k)) out.push(k);
+      }
+    }
+    return out;
+  }
+
+  function hexCorners(cx, cy, size, orient = state.orientation) {
+    const pts = [];
+    const offset = orient === 'flat' ? 0 : 30;
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI / 180) * (60 * i + offset);
+      pts.push({ x: cx + size * Math.cos(ang), y: cy + size * Math.sin(ang) });
+    }
+    return pts;
+  }
+
+  function traceHex(ctx, cx, cy, size, orient = state.orientation) {
+    const pts = hexCorners(cx, cy, size, orient);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < 6; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    return pts;
+  }
+
+  function edgeKey(kA, kB) {
+    return kA < kB ? `${kA}|${kB}` : `${kB}|${kA}`;
+  }
+
+  // Compute the two corner vertices of the shared border between hex (q,r) and neighbor in direction dir
+  function getEdgeSegment(q, r, dir, size = state.hexSize, orient = state.orientation) {
+    const p1 = hexToPixel(q, r, size, orient);
+    const p2 = hexToPixel(q + DIRS[dir][0], r + DIRS[dir][1], size, orient);
+    const mx = (p1.x + p2.x) * 0.5;
+    const my = (p1.y + p2.y) * 0.5;
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy) || 1;
+    // Perpendicular unit vector scaled to half hex edge length (size / 2)
+    const nx = (-dy / len) * (size * 0.5);
+    const ny = (dx / len) * (size * 0.5);
+    return { x1: mx - nx, y1: my - ny, x2: mx + nx, y2: my + ny };
+  }
+
+  // Find the nearest hex border edge to world coordinates (wx, wy)
+  function findNearestHexEdge(wx, wy) {
+    const { q, r } = pixelToHex(wx, wy);
+    const baseKey = keyOf(q, r);
+    if (!state.hexes.has(baseKey)) return null;
+
+    let best = null;
+    let bestDist = Infinity;
+    for (let dir = 0; dir < 6; dir++) {
+      const nq = q + DIRS[dir][0], nr = r + DIRS[dir][1];
+      const nKey = keyOf(nq, nr);
+      const seg = getEdgeSegment(q, r, dir);
+      // Distance from point to line segment
+      const vx = seg.x2 - seg.x1, vy = seg.y2 - seg.y1;
+      const lenSq = vx * vx + vy * vy || 1;
+      const t = Math.max(0, Math.min(1, ((wx - seg.x1) * vx + (wy - seg.y1) * vy) / lenSq));
+      const px = seg.x1 + t * vx, py = seg.y1 + t * vy;
+      const d = Math.hypot(wx - px, wy - py);
+      if (d < bestDist) {
+        bestDist = d;
+        best = {
+          key: edgeKey(baseKey, nKey),
+          q, r, dir, seg,
+          hexKey: baseKey,
+          nbrKey: nKey
+        };
+      }
+    }
+    return best;
+  }
+
+  /* =====================================================================
+     5. PROCEDURAL BIOME & FEATURE ILLUSTRATIONS (Canvas2D)
+     ===================================================================== */
+  function drawBiomeIllustration(ctx, biomeId, cx, cy, r, seed) {
+    const b = BIOME_MAP[biomeId] || BIOME_MAP.meadow;
+    const rng = mulberry32(seed);
+
+    ctx.save();
+    ctx.fillStyle = b.color;
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle sunlit bevel gradient
+    const g = ctx.createLinearGradient(cx - r * 0.7, cy - r * 0.8, cx + r * 0.7, cy + r * 0.8);
+    g.addColorStop(0, 'rgba(255,255,255,0.12)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.18)');
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+    switch (biomeId) {
+      case 'deep_ocean': {
+        ctx.strokeStyle = 'rgba(130, 190, 235, 0.22)';
+        ctx.lineWidth = Math.max(1, r * 0.055);
+        for (let i = 0; i < 3; i++) {
+          const y = cy + (i - 1) * r * 0.34;
+          const x = cx + (rng() - 0.5) * r * 0.22;
+          ctx.beginPath();
+          ctx.moveTo(x - r * 0.38, y);
+          ctx.quadraticCurveTo(x - r * 0.1, y - r * 0.09, x + r * 0.12, y);
+          ctx.quadraticCurveTo(x + r * 0.28, y + r * 0.07, x + r * 0.38, y);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'shallow_sea': {
+        ctx.strokeStyle = 'rgba(186, 240, 250, 0.28)';
+        ctx.lineWidth = Math.max(1, r * 0.055);
+        for (let i = 0; i < 3; i++) {
+          const y = cy + (i - 1) * r * 0.32;
+          const x = cx + (rng() - 0.5) * r * 0.25;
+          ctx.beginPath();
+          ctx.moveTo(x - r * 0.36, y);
+          ctx.quadraticCurveTo(x, y - r * 0.09, x + r * 0.36, y);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'coral_reef': {
+        ctx.fillStyle = 'rgba(110, 231, 212, 0.32)';
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.ellipse(cx + (rng() - 0.5) * r * 0.65, cy + (rng() - 0.5) * r * 0.55, r * 0.24, r * 0.15, rng() * Math.PI, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const coralColors = ['#fb7185', '#fdba74', '#f472b6', '#fde047'];
+        for (let i = 0; i < 6; i++) {
+          ctx.fillStyle = coralColors[i % coralColors.length];
+          ctx.beginPath();
+          ctx.arc(cx + (rng() - 0.5) * r * 0.72, cy + (rng() - 0.5) * r * 0.65, r * (0.045 + rng() * 0.03), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'lake': {
+        ctx.strokeStyle = 'rgba(200, 235, 255, 0.32)';
+        ctx.lineWidth = Math.max(1, r * 0.05);
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, r * 0.58, r * 0.36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, r * 0.28, r * 0.15, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      }
+      case 'steppe': {
+        // Wind-swept golden grass tufts
+        ctx.strokeStyle = 'rgba(226, 215, 130, 0.48)';
+        ctx.lineWidth = Math.max(1, r * 0.045);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 7; i++) {
+          const x = cx + (rng() - 0.5) * r * 1.1;
+          const y = cy + (rng() - 0.5) * r * 0.9;
+          ctx.beginPath();
+          ctx.moveTo(x, y); ctx.lineTo(x + r * 0.08, y - r * 0.14);
+          ctx.moveTo(x + r * 0.05, y); ctx.lineTo(x + r * 0.15, y - r * 0.11);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'meadow': {
+        // Lush grass + tiny wildflowers
+        ctx.strokeStyle = 'rgba(164, 224, 128, 0.42)';
+        ctx.lineWidth = Math.max(1, r * 0.045);
+        for (let i = 0; i < 5; i++) {
+          const x = cx + (rng() - 0.5) * r * 1.0;
+          const y = cy + (rng() - 0.5) * r * 0.85;
+          ctx.beginPath();
+          ctx.moveTo(x, y); ctx.lineTo(x - r * 0.04, y - r * 0.12);
+          ctx.moveTo(x, y); ctx.lineTo(x + r * 0.05, y - r * 0.11);
+          ctx.stroke();
+        }
+        const flowers = ['#fef08a', '#f8fafc', '#fbcfe8', '#fed7aa'];
+        for (let i = 0; i < 5; i++) {
+          ctx.fillStyle = flowers[i % flowers.length];
+          ctx.beginPath();
+          ctx.arc(cx + (rng() - 0.5) * r * 0.95, cy + (rng() - 0.5) * r * 0.85, Math.max(1.1, r * 0.048), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'savanna': {
+        // Dry golden ground + flat-top acacia trees
+        ctx.strokeStyle = 'rgba(232, 200, 112, 0.35)';
+        ctx.lineWidth = Math.max(1, r * 0.04);
+        for (let i = 0; i < 4; i++) {
+          const x = cx + (rng() - 0.5) * r * 1.0;
+          const y = cy + (rng() - 0.5) * r * 0.85;
+          ctx.beginPath(); ctx.moveTo(x - r * 0.12, y); ctx.lineTo(x + r * 0.12, y); ctx.stroke();
+        }
+        const trees = r > 14 ? 2 : 1;
+        for (let i = 0; i < trees; i++) {
+          const tx = cx + (i === 0 ? -r * 0.22 : r * 0.28) + (rng() - 0.5) * r * 0.12;
+          const ty = cy + (i === 0 ? r * 0.08 : -r * 0.12) + (rng() - 0.5) * r * 0.1;
+          ctx.strokeStyle = '#5c4028';
+          ctx.lineWidth = Math.max(1.2, r * 0.06);
+          ctx.beginPath(); ctx.moveTo(tx, ty + r * 0.14); ctx.lineTo(tx, ty - r * 0.04); ctx.stroke();
+          ctx.fillStyle = '#4f6d2e';
+          ctx.beginPath(); ctx.ellipse(tx, ty - r * 0.07, r * 0.24, r * 0.085, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+      case 'wetland': {
+        // Waterlogged pools + reed clusters
+        ctx.fillStyle = 'rgba(46, 115, 130, 0.55)';
+        for (let i = 0; i < 2; i++) {
+          ctx.beginPath();
+          ctx.ellipse(cx + (i === 0 ? -r * 0.22 : r * 0.24), cy + (i === 0 ? r * 0.14 : -r * 0.16), r * 0.28, r * 0.13, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = '#8fa868';
+        ctx.lineWidth = Math.max(1, r * 0.045);
+        for (let i = 0; i < 4; i++) {
+          const x = cx + (rng() - 0.5) * r * 0.9;
+          const y = cy + (rng() - 0.5) * r * 0.8;
+          ctx.beginPath();
+          ctx.moveTo(x, y + r * 0.08); ctx.lineTo(x - r * 0.05, y - r * 0.14);
+          ctx.moveTo(x, y + r * 0.08); ctx.lineTo(x + r * 0.05, y - r * 0.16);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'tropical_forest': {
+        // Dense multi-tier rounded jungle crowns
+        const shades = ['#184a27', '#205e32', '#2d7a42', '#3f9653'];
+        for (let i = 0; i < 7; i++) {
+          const tx = cx + (rng() - 0.5) * r * 0.98;
+          const ty = cy + (rng() - 0.5) * r * 0.82;
+          const tr = r * (0.20 + rng() * 0.10);
+          ctx.fillStyle = 'rgba(8, 28, 14, 0.35)';
+          ctx.beginPath(); ctx.arc(tx + r * 0.04, ty + r * 0.05, tr, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = shades[i % shades.length];
+          ctx.beginPath(); ctx.arc(tx, ty, tr, 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+      case 'bamboo_forest': {
+        // Distinct slender bamboo stalks/culms with delicate angled leaf clusters
+        const stalks = 6;
+        for (let i = 0; i < stalks; i++) {
+          const bx = cx - r * 0.52 + (i / (stalks - 1)) * r * 1.04 + (rng() - 0.5) * r * 0.09;
+          const byTop = cy - r * (0.26 + rng() * 0.28);
+          const byBot = cy + r * (0.28 + rng() * 0.20);
+          ctx.strokeStyle = i % 2 === 0 ? '#84cc66' : '#5fad56';
+          ctx.lineWidth = Math.max(1.4, r * 0.068);
+          ctx.beginPath();
+          ctx.moveTo(bx, byBot);
+          ctx.lineTo(bx + (rng() - 0.5) * r * 0.08, byTop);
+          ctx.stroke();
+          // Nodes
+          ctx.strokeStyle = '#2d5c32';
+          ctx.lineWidth = Math.max(0.8, r * 0.03);
+          const ny = (byTop + byBot) * 0.5;
+          ctx.beginPath(); ctx.moveTo(bx - r * 0.05, ny); ctx.lineTo(bx + r * 0.05, ny); ctx.stroke();
+          // Delicate leaf sprigs
+          ctx.fillStyle = '#a3e67e';
+          ctx.beginPath();
+          ctx.ellipse(bx + r * 0.09, byTop + r * 0.05, r * 0.11, r * 0.04, -0.45, 0, Math.PI * 2);
+          ctx.ellipse(bx - r * 0.08, byTop + r * 0.12, r * 0.10, r * 0.035, 0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'moist_forest': {
+        // Misty teal-green temperate rainforest canopies
+        const shades = ['#1e4d45', '#296359', '#3b7d6f', '#4b9182'];
+        for (let i = 0; i < 6; i++) {
+          const tx = cx + (rng() - 0.5) * r * 0.92;
+          const ty = cy + (rng() - 0.5) * r * 0.78;
+          const tr = r * (0.20 + rng() * 0.09);
+          ctx.fillStyle = shades[i % shades.length];
+          ctx.beginPath(); ctx.arc(tx, ty, tr, 0, Math.PI * 2); ctx.fill();
+        }
+        // Subtle mist ribbon
+        ctx.fillStyle = 'rgba(210, 242, 238, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + r * 0.12, r * 0.75, r * 0.18, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'alpine_forest': {
+        // Clustered dark pine/spruce conifers
+        const count = 5;
+        for (let i = 0; i < count; i++) {
+          const tx = cx + (rng() - 0.5) * r * 0.88;
+          const ty = cy + (rng() - 0.5) * r * 0.7;
+          const h = r * (0.34 + rng() * 0.12);
+          const w = h * 0.58;
+          ctx.fillStyle = i % 2 === 0 ? '#1b3b30' : '#264d3e';
+          ctx.beginPath();
+          ctx.moveTo(tx, ty - h * 0.65);
+          ctx.lineTo(tx - w * 0.5, ty + h * 0.35);
+          ctx.lineTo(tx + w * 0.5, ty + h * 0.35);
+          ctx.closePath();
+          ctx.fill();
+        }
+        break;
+      }
+      case 'woodland': {
+        // Mixed warm green & golden broadleaf trees
+        const shades = ['#3f6e36', '#568743', '#7ea149', '#b5a24a'];
+        for (let i = 0; i < 5; i++) {
+          const tx = cx + (rng() - 0.5) * r * 0.9;
+          const ty = cy + (rng() - 0.5) * r * 0.78;
+          ctx.fillStyle = shades[i % shades.length];
+          ctx.beginPath(); ctx.arc(tx, ty, r * (0.18 + rng() * 0.06), 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+      case 'desert': {
+        // Sculpted wind-rippled ochre dunes
+        ctx.strokeStyle = 'rgba(245, 224, 168, 0.45)';
+        ctx.lineWidth = Math.max(1.2, r * 0.065);
+        for (let i = -1; i <= 1; i++) {
+          const y = cy + i * r * 0.30;
+          ctx.beginPath();
+          ctx.moveTo(cx - r * 0.75, y + r * 0.08);
+          ctx.quadraticCurveTo(cx, y - r * 0.16, cx + r * 0.75, y + r * 0.08);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'scrubland': {
+        // Terracotta rocks + hardy dry shrubs
+        ctx.fillStyle = '#6e4934';
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.ellipse(cx + (rng() - 0.5) * r * 0.85, cy + (rng() - 0.5) * r * 0.75, r * 0.16, r * 0.10, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#6b7843';
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.arc(cx + (rng() - 0.5) * r * 0.8, cy + (rng() - 0.5) * r * 0.7, r * 0.09, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'highland': {
+        // Sculpted hill arcs with cast shadow
+        for (let i = 0; i < 2; i++) {
+          const hx = cx + (i === 0 ? -r * 0.2 : r * 0.24);
+          const hy = cy + (i === 0 ? r * 0.18 : -r * 0.05);
+          ctx.fillStyle = '#646653';
+          ctx.beginPath();
+          ctx.moveTo(hx - r * 0.42, hy + r * 0.12);
+          ctx.quadraticCurveTo(hx, hy - r * 0.36, hx + r * 0.42, hy + r * 0.12);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(220,220,200,0.28)';
+          ctx.lineWidth = Math.max(1, r * 0.04);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'tundra': {
+        ctx.fillStyle = 'rgba(235, 244, 250, 0.28)';
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath();
+          ctx.ellipse(cx + (rng() - 0.5) * r * 0.9, cy + (rng() - 0.5) * r * 0.8, r * 0.18, r * 0.09, rng(), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#4e585c';
+        ctx.beginPath();
+        ctx.arc(cx + r * 0.18, cy + r * 0.15, r * 0.11, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'glacial': {
+        ctx.strokeStyle = 'rgba(120, 165, 205, 0.38)';
+        ctx.lineWidth = Math.max(1, r * 0.05);
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.6, cy + r * 0.1);
+        ctx.quadraticCurveTo(cx - r * 0.1, cy - r * 0.18, cx + r * 0.55, cy - r * 0.02);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath();
+        ctx.ellipse(cx - r * 0.15, cy - r * 0.22, r * 0.32, r * 0.11, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'alpine_peaks': {
+        // Tall jagged snow-capped mountain peaks
+        const drawPeak = (px, py, pw, ph) => {
+          ctx.fillStyle = '#434b54';
+          ctx.beginPath();
+          ctx.moveTo(px, py - ph);
+          ctx.lineTo(px - pw, py);
+          ctx.lineTo(px + pw, py);
+          ctx.closePath();
+          ctx.fill();
+          // Shaded side
+          ctx.fillStyle = 'rgba(15, 23, 35, 0.38)';
+          ctx.beginPath();
+          ctx.moveTo(px, py - ph);
+          ctx.lineTo(px, py);
+          ctx.lineTo(px + pw, py);
+          ctx.closePath();
+          ctx.fill();
+          // Snow cap
+          ctx.fillStyle = '#edf4fa';
+          ctx.beginPath();
+          ctx.moveTo(px, py - ph);
+          ctx.lineTo(px - pw * 0.42, py - ph * 0.52);
+          ctx.lineTo(px - pw * 0.12, py - ph * 0.62);
+          ctx.lineTo(px + pw * 0.12, py - ph * 0.50);
+          ctx.lineTo(px + pw * 0.42, py - ph * 0.54);
+          ctx.closePath();
+          ctx.fill();
+        };
+        drawPeak(cx - r * 0.24, cy + r * 0.32, r * 0.40, r * 0.66);
+        drawPeak(cx + r * 0.20, cy + r * 0.36, r * 0.46, r * 0.80);
+        break;
+      }
+      case 'volcanic': {
+        // Basalt ridges + glowing lava fissures
+        ctx.strokeStyle = 'rgba(251, 113, 60, 0.78)';
+        ctx.lineWidth = Math.max(1.2, r * 0.06);
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.38, cy + r * 0.28);
+        ctx.lineTo(cx - r * 0.05, cy);
+        ctx.lineTo(cx + r * 0.28, cy + r * 0.22);
+        ctx.moveTo(cx - r * 0.05, cy);
+        ctx.lineTo(cx + r * 0.10, cy - r * 0.34);
+        ctx.stroke();
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath(); ctx.arc(cx - r * 0.05, cy, r * 0.10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath(); ctx.arc(cx - r * 0.05, cy, r * 0.045, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawFeatureIcon(ctx, featureId, cx, cy, r) {
+    const f = FEATURE_MAP[featureId];
+    if (!f) return;
+    ctx.save();
+    // Subtle dark backing halo for readability
+    ctx.fillStyle = 'rgba(15, 20, 28, 0.68)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = Math.max(1, r * 0.04);
+    ctx.stroke();
+
+    const s = r * 0.22;
+    ctx.fillStyle = f.color;
+    ctx.strokeStyle = '#141921';
+    ctx.lineWidth = Math.max(1, r * 0.035);
+
+    switch (featureId) {
+      case 'settlement':
+        ctx.fillRect(cx - s * 0.9, cy - s * 0.1, s * 1.8, s * 1.0);
+        ctx.beginPath();
+        ctx.moveTo(cx - s * 1.05, cy - s * 0.05);
+        ctx.lineTo(cx, cy - s * 1.05);
+        ctx.lineTo(cx + s * 1.05, cy - s * 0.05);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'citadel':
+        ctx.fillRect(cx - s * 0.9, cy - s * 0.5, s * 1.8, s * 1.4);
+        ctx.fillRect(cx - s * 0.9, cy - s * 0.95, s * 0.45, s * 0.45);
+        ctx.fillRect(cx - s * 0.22, cy - s * 0.95, s * 0.45, s * 0.45);
+        ctx.fillRect(cx + s * 0.45, cy - s * 0.95, s * 0.45, s * 0.45);
+        break;
+      case 'watchtower':
+        ctx.fillRect(cx - s * 0.45, cy - s * 0.8, s * 0.9, s * 1.7);
+        ctx.fillRect(cx - s * 0.75, cy - s * 1.0, s * 1.5, s * 0.35);
+        break;
+      case 'port':
+        ctx.strokeStyle = f.color;
+        ctx.lineWidth = Math.max(1.5, s * 0.28);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - s * 0.85); ctx.lineTo(cx, cy + s * 0.85);
+        ctx.moveTo(cx - s * 0.65, cy - s * 0.35); ctx.lineTo(cx + s * 0.65, cy - s * 0.35);
+        ctx.moveTo(cx - s * 0.75, cy + s * 0.2);
+        ctx.quadraticCurveTo(cx, cy + s * 1.05, cx + s * 0.75, cy + s * 0.2);
+        ctx.stroke();
+        break;
+      case 'ruins':
+        ctx.fillRect(cx - s * 0.85, cy + s * 0.55, s * 1.7, s * 0.35);
+        ctx.fillRect(cx - s * 0.7, cy - s * 0.6, s * 0.35, s * 1.15);
+        ctx.fillRect(cx - s * 0.15, cy - s * 0.2, s * 0.35, s * 0.75);
+        ctx.fillRect(cx + s * 0.35, cy - s * 0.8, s * 0.35, s * 1.35);
+        break;
+      case 'farm':
+        ctx.strokeStyle = f.color;
+        ctx.lineWidth = Math.max(1.4, s * 0.24);
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.moveTo(cx - s * 0.8, cy + i * s * 0.48);
+          ctx.lineTo(cx + s * 0.8, cy + i * s * 0.48);
+          ctx.stroke();
+        }
+        break;
+      case 'mine':
+        ctx.beginPath();
+        ctx.arc(cx, cy + s * 0.25, s * 0.8, Math.PI, 0);
+        ctx.lineTo(cx + s * 0.8, cy + s * 0.8);
+        ctx.lineTo(cx - s * 0.8, cy + s * 0.8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#141921';
+        ctx.beginPath(); ctx.arc(cx, cy + s * 0.75, s * 0.42, Math.PI, 0); ctx.fill();
+        break;
+      default:
+        // Resource gem / badge
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - s * 0.9);
+        ctx.lineTo(cx + s * 0.85, cy);
+        ctx.lineTo(cx, cy + s * 0.9);
+        ctx.lineTo(cx - s * 0.85, cy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+    }
+    ctx.restore();
+  }
+
+  function shiftColor(hex, amt) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.max(0, Math.min(255, ((n >> 16) & 255) + amt));
+    const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amt));
+    const b = Math.max(0, Math.min(255, (n & 255) + amt));
+    return `rgb(${r},${g},${b})`;
+  }
+
+  /* =====================================================================
+     6. PROCEDURAL MAP GENERATOR
+     ===================================================================== */
+  function generateMap(opts) {
+    const {
+      cols = 32, rows = 22, seed = 4207, preset = 'continents',
+      elevBias = 0.02, moistBias = 0.05, tempBias = 0.0, forestBias = 0.12
+    } = opts;
+
+    const rng = mulberry32(seed);
+    state.cols = cols;
+    state.rows = rows;
+    state.hexes.clear();
+    state.borderRivers.clear();
+    state.pathStart = null;
+    state.pathEnd = null;
+    state.currentPath = [];
+    state.selectedKey = null;
+
+    const landHexes = [];
+
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const { q, r } = offsetToAxial(col, row, state.orientation);
+        const nx = col / cols;
+        const ny = row / rows;
+        const dx = (nx - 0.5) * 2;
+        const dy = (ny - 0.5) * 2;
+        const distCenter = Math.sqrt(dx * dx + dy * dy);
+
+        // Elevation
+        let e = fbm(col * 0.14, row * 0.14, seed, 4) + elevBias;
+        if (preset === 'continents') e -= Math.pow(distCenter, 2.2) * 0.42;
+        else if (preset === 'archipelago') e -= 0.22 + Math.pow(distCenter, 2.8) * 0.18;
+        else if (preset === 'pangaea') e -= Math.pow(distCenter, 1.8) * 0.26 - 0.10;
+        else if (preset === 'highland') e += 0.14 - Math.pow(distCenter, 3.0) * 0.25;
+        else if (preset === 'basin') e += 0.05 + Math.abs(dy) * 0.18 - Math.pow(distCenter, 3.2) * 0.30;
+
+        // Moisture & Temperature (latitude-aware)
+        const m = fbm(col * 0.16 + 17.3, row * 0.16 + 9.1, seed + 777, 4) + moistBias;
+        const lat = Math.abs(ny - 0.5) * 2; // 0 equator, 1 poles
+        const t = (1 - lat) * 0.72 + fbm(col * 0.12 + 4.1, row * 0.12 + 23.7, seed + 1555, 3) * 0.35 + tempBias;
+
+        let biome = 'meadow';
+        if (e < 0.24) biome = 'deep_ocean';
+        else if (e < 0.32) biome = (t > 0.62 && m > 0.56 && rng() < 0.42) ? 'coral_reef' : 'shallow_sea';
+        else if (e > 0.74) biome = 'alpine_peaks';
+        else if (e > 0.66) biome = (t < 0.38) ? 'glacial' : (m > 0.52 ? 'alpine_forest' : 'highland');
+        else if (e > 0.58) biome = (t < 0.32) ? 'tundra' : (m > 0.50 + (0.1 - forestBias) ? 'alpine_forest' : 'highland');
+        else {
+          // Mid/low elevation biomes
+          if (t < 0.24) biome = e > 0.44 ? 'glacial' : 'tundra';
+          else if (t < 0.38) biome = m > 0.52 ? 'alpine_forest' : 'tundra';
+          else if (m > 0.68 && e < 0.42) biome = 'wetland';
+          else if (t > 0.68) {
+            if (m < 0.34) biome = 'desert';
+            else if (m < 0.46) biome = 'savanna';
+            else if (m > 0.60 - forestBias * 0.4) biome = rng() < 0.32 ? 'bamboo_forest' : 'tropical_forest';
+            else biome = 'savanna';
+          } else {
+            // Temperate band
+            if (m < 0.34) biome = e > 0.46 ? 'scrubland' : 'desert';
+            else if (m < 0.46) biome = 'steppe';
+            else if (m < 0.56 - forestBias * 0.3) biome = 'meadow';
+            else if (m < 0.64) biome = rng() < 0.45 ? 'woodland' : 'bamboo_forest';
+            else biome = 'moist_forest';
+          }
+        }
+
+        const key = keyOf(q, r);
+        const hex = { q, r, col, row, biome, feature: null, roads: [], rivers: [], name: '', notes: '' };
+        state.hexes.set(key, hex);
+        if (!BIOME_MAP[biome].water && BIOME_MAP[biome].passable) landHexes.push(hex);
+      }
+    }
+
+    // Add a volcanic caldera highlight on one highland hex
+    const highlandCandidates = landHexes.filter(h => h.biome === 'highland' || h.biome === 'scrubland');
+    if (highlandCandidates.length > 0) {
+      highlandCandidates[Math.floor(rng() * highlandCandidates.length)].biome = 'volcanic';
+    }
+
+    // Ensure showcase variety if large enough
+    const wantBiomes = ['steppe', 'meadow', 'wetland', 'tropical_forest', 'bamboo_forest', 'moist_forest', 'alpine_forest', 'savanna'];
+    wantBiomes.forEach((bId, idx) => {
+      if (!landHexes.some(h => h.biome === bId) && landHexes.length > idx + 3) {
+        landHexes[Math.floor(((idx + 1) / (wantBiomes.length + 1)) * landHexes.length)].biome = bId;
+      }
+    });
+
+    // Scatter a few strategic settlements, ruins & resources
+    const shuffled = [...landHexes].sort(() => rng() - 0.5);
+    const settlements = [];
+    for (let i = 0; i < Math.min(4, shuffled.length); i++) {
+      const h = shuffled[i];
+      h.feature = i === 0 ? 'citadel' : 'settlement';
+      h.name = ['Aurelia Keep', 'Jadehaven', 'Highsteppe', 'Riverwatch'][i] || 'Outpost';
+      settlements.push(h);
+    }
+    const extraFeatures = ['ruins', 'watchtower', 'farm', 'mine', 'timber', 'gold', 'iron', 'herbs'];
+    for (let i = 0; i < extraFeatures.length && i + 5 < shuffled.length; i++) {
+      const h = shuffled[i + 5];
+      if (!h.feature) h.feature = extraFeatures[i];
+    }
+
+    // Connect two settlements with a scenic road via A*
+    if (settlements.length >= 2) {
+      const res = findPath(keyOf(settlements[0].q, settlements[0].r), keyOf(settlements[1].q, settlements[1].r), 'infantry');
+      for (let i = 0; i < res.path.length - 1; i++) {
+        connectEdge(res.path[i], res.path[i + 1], 'roads');
+      }
+    }
+
+    // Add 1-2 short winding rivers from highlands/peaks toward lower ground
+    const riverStarts = [...state.hexes.values()].filter(h => h.biome === 'alpine_forest' || h.biome === 'highland').sort(() => rng() - 0.5);
+    for (let s = 0; s < Math.min(2, riverStarts.length); s++) {
+      let curr = riverStarts[s];
+      const visited = new Set([keyOf(curr.q, curr.r)]);
+      for (let step = 0; step < 8; step++) {
+        const nbrs = getNeighbors(curr.q, curr.r).filter(n => !visited.has(n.key));
+        if (!nbrs.length) break;
+        nbrs.sort((a, b) => BIOME_MAP[a.hex.biome].elev - BIOME_MAP[b.hex.biome].elev);
+        const next = nbrs[0].hex;
+        connectEdge(keyOf(curr.q, curr.r), keyOf(next.q, next.r), 'rivers');
+        visited.add(keyOf(next.q, next.r));
+        if (BIOME_MAP[next.biome].water) break;
+        curr = next;
+      }
+    }
+
+    fitMapToView();
+    updateDistribution();
+    saveToLocalStorage();
+    render();
+  }
+
+  function connectEdge(kA, kB, prop) {
+    const a = state.hexes.get(kA), b = state.hexes.get(kB);
+    if (!a || !b) return;
+    const dq = b.q - a.q, dr = b.r - a.r;
+    const dirIdx = DIRS.findIndex(d => d[0] === dq && d[1] === dr);
+    if (dirIdx === -1) return;
+    const oppIdx = (dirIdx + 3) % 6;
+    if (!a[prop].includes(dirIdx)) a[prop].push(dirIdx);
+    if (!b[prop].includes(oppIdx)) b[prop].push(oppIdx);
+  }
+
+  /* =====================================================================
+     7. A* PATHFINDING
+     ===================================================================== */
+  function findPath(startKey, endKey, profileId = state.unitProfile) {
+    const start = state.hexes.get(startKey);
+    const goal = state.hexes.get(endKey);
+    if (!start || !goal) return { path: [], cost: Infinity };
+    const profile = UNIT_PROFILES[profileId] || UNIT_PROFILES.infantry;
+
+    const open = new Set([startKey]);
+    const cameFrom = new Map();
+    const gScore = new Map([[startKey, 0]]);
+    const fScore = new Map([[startKey, hexDistance(start, goal)]]);
+
+    while (open.size > 0) {
+      let current = null, bestF = Infinity;
+      for (const k of open) {
+        const f = fScore.get(k) ?? Infinity;
+        if (f < bestF) { bestF = f; current = k; }
+      }
+      if (current === endKey) {
+        const path = [current];
+        while (cameFrom.has(current)) {
+          current = cameFrom.get(current);
+          path.unshift(current);
+        }
+        return { path, cost: gScore.get(endKey) };
+      }
+      open.delete(current);
+      const currHex = state.hexes.get(current);
+
+      for (const n of getNeighbors(currHex.q, currHex.r)) {
+        const b = BIOME_MAP[n.hex.biome];
+        let stepCost = profile.cost(b);
+        if (!Number.isFinite(stepCost)) continue;
+        // Road bonus
+        if (currHex.roads.includes(n.dir) && !b.water) stepCost = Math.max(0.5, stepCost * 0.55);
+        // Border river crossing penalty (if no road bridges it)
+        else if (state.borderRivers.has(edgeKey(current, n.key)) && !b.water) stepCost += 1;
+
+        const tentativeG = (gScore.get(current) ?? Infinity) + stepCost;
+        if (tentativeG < (gScore.get(n.key) ?? Infinity)) {
+          cameFrom.set(n.key, current);
+          gScore.set(n.key, tentativeG);
+          fScore.set(n.key, tentativeG + hexDistance(n.hex, goal));
+          open.add(n.key);
+        }
+      }
+    }
+    return { path: [], cost: Infinity };
+  }
+
+  /* =====================================================================
+     8. MAIN HI-DPI CANVAS RENDERER
+     ===================================================================== */
+  const canvas = document.getElementById('map-canvas');
+  const ctx = canvas.getContext('2d');
+  let dpr = window.devicePixelRatio || 1;
+  let viewW = 0, viewH = 0;
+
+  function resizeCanvas() {
+    const wrap = document.getElementById('canvas-wrap');
+    const rect = wrap.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewW = rect.width;
+    viewH = rect.height;
+    canvas.width = Math.max(1, Math.floor(viewW * dpr));
+    canvas.height = Math.max(1, Math.floor(viewH * dpr));
+    render();
+  }
+
+  function render() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, viewW, viewH);
+
+    // Subtle tabletop vignette background
+    const bg = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, 40, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.72);
+    bg.addColorStop(0, '#1e2734');
+    bg.addColorStop(1, '#10151c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    ctx.save();
+    ctx.translate(viewW / 2 + state.camX, viewH / 2 + state.camY);
+    ctx.scale(state.zoom, state.zoom);
+
+    const r = state.hexSize;
+
+    // 1. Draw hexes
+    for (const [key, hex] of state.hexes) {
+      const p = hexToPixel(hex.q, hex.r, r);
+      const b = BIOME_MAP[hex.biome] || BIOME_MAP.meadow;
+
+      // Relief drop bevel
+      if (state.showRelief) {
+        const bevel = Math.max(2, b.elev * 5.5);
+        traceHex(ctx, p.x, p.y + bevel, r * 0.99);
+        ctx.fillStyle = shiftColor(b.edge, -16);
+        ctx.fill();
+      }
+
+      // Main hex face with procedural illustration
+      traceHex(ctx, p.x, p.y, r * 0.99);
+      const seed = (hex.q * 73856093) ^ (hex.r * 19349663) ^ 99991;
+      drawBiomeIllustration(ctx, hex.biome, p.x, p.y, r, Math.abs(seed));
+
+      // Grid line
+      if (state.showGrid) {
+        traceHex(ctx, p.x, p.y, r * 0.99);
+        ctx.strokeStyle = 'rgba(15, 23, 35, 0.42)';
+        ctx.lineWidth = Math.max(0.8, 1.1 / state.zoom);
+        ctx.stroke();
+      }
+    }
+
+    // 2. Draw Rivers & Roads (edge-to-center smooth curves)
+    if (state.showFeatures) {
+      for (const hex of state.hexes.values()) {
+        const p = hexToPixel(hex.q, hex.r, r);
+        const pts = hexCorners(p.x, p.y, r);
+        // Rivers
+        if (hex.rivers && hex.rivers.length) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = Math.max(2.2, r * 0.14);
+          ctx.lineCap = 'round';
+          for (const d of hex.rivers) {
+            const np = hexToPixel(hex.q + DIRS[d][0], hex.r + DIRS[d][1], r);
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo((p.x + np.x) * 0.5, (p.y + np.y) * 0.5);
+            ctx.stroke();
+          }
+        }
+        // Roads
+        if (hex.roads && hex.roads.length) {
+          ctx.strokeStyle = '#d6c199';
+          ctx.lineWidth = Math.max(2.0, r * 0.12);
+          ctx.lineCap = 'round';
+          ctx.setLineDash([r * 0.16, r * 0.1]);
+          for (const d of hex.roads) {
+            const np = hexToPixel(hex.q + DIRS[d][0], hex.r + DIRS[d][1], r);
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo((p.x + np.x) * 0.5, (p.y + np.y) * 0.5);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+        }
+      }
+
+      // 2b. Draw Hex Border Rivers along shared hex edges
+      if (state.borderRivers && state.borderRivers.size > 0) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const drawBorderRiverPass = (color, width) => {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          for (const ek of state.borderRivers) {
+            const [kA, kB] = ek.split('|');
+            const [q1, r1] = kA.split(',').map(Number);
+            const [q2, r2] = kB.split(',').map(Number);
+            const dir = DIRS.findIndex(d => d[0] === (q2 - q1) && d[1] === (r2 - r1));
+            if (dir === -1) continue;
+            const seg = getEdgeSegment(q1, r1, dir, r);
+            ctx.moveTo(seg.x1, seg.y1);
+            ctx.lineTo(seg.x2, seg.y2);
+          }
+          ctx.stroke();
+        };
+        drawBorderRiverPass('rgba(14, 116, 144, 0.72)', Math.max(4.5, r * 0.24));
+        drawBorderRiverPass('#38bdf8', Math.max(2.6, r * 0.14));
+        ctx.restore();
+      }
+
+      // 3. Draw Features & Custom Names
+      for (const hex of state.hexes.values()) {
+        const p = hexToPixel(hex.q, hex.r, r);
+        if (hex.feature) drawFeatureIcon(ctx, hex.feature, p.x, p.y, r);
+        if (hex.name && state.zoom >= 0.65) {
+          ctx.font = `600 ${Math.max(8, r * 0.28)}px ${getComputedStyle(document.body).fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = 'rgba(10,14,20,0.75)';
+          ctx.fillText(hex.name, p.x + 1, p.y + r * 0.62 + 1);
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillText(hex.name, p.x, p.y + r * 0.62);
+        }
+      }
+    }
+
+    // 4. Optional Axial Coords
+    if (state.showCoords && state.zoom >= 0.6) {
+      ctx.font = `500 ${Math.max(7, r * 0.24)}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const hex of state.hexes.values()) {
+        const p = hexToPixel(hex.q, hex.r, r);
+        ctx.fillStyle = 'rgba(255,255,255,0.58)';
+        ctx.fillText(`${hex.q},${hex.r}`, p.x, p.y - r * 0.56);
+      }
+    }
+
+    // 5. Optional Line-of-Sight Radius Ring
+    if (state.showSight && state.selectedKey && state.hexes.has(state.selectedKey)) {
+      const sh = state.hexes.get(state.selectedKey);
+      const ring = getHexesInRadius(sh.q, sh.r, 3);
+      for (const k of ring) {
+        const h = state.hexes.get(k);
+        const p = hexToPixel(h.q, h.r, r);
+        traceHex(ctx, p.x, p.y, r * 0.96);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 1.2 / state.zoom;
+        ctx.stroke();
+      }
+    }
+
+    // 6. A* Pathfinding Route Overlay
+    if (state.currentPath.length > 0) {
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = Math.max(3, r * 0.16);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      state.currentPath.forEach((k, idx) => {
+        const h = state.hexes.get(k);
+        if (!h) return;
+        const p = hexToPixel(h.q, h.r, r);
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+      for (const k of [state.pathStart, state.pathEnd]) {
+        if (!k || !state.hexes.has(k)) continue;
+        const h = state.hexes.get(k);
+        const p = hexToPixel(h.q, h.r, r);
+        ctx.fillStyle = k === state.pathStart ? '#4ade80' : '#fb7185';
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 2 / state.zoom;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    }
+
+    // 7. Hover Brush Preview & Selection Highlight
+    if (state.tool === 'border_river' && state.hoverEdge) {
+      const seg = state.hoverEdge.seg;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+      ctx.lineWidth = Math.max(4, r * 0.22);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (state.hoverKey && state.hexes.has(state.hoverKey)) {
+      const hh = state.hexes.get(state.hoverKey);
+      const rad = (state.tool === 'paint' || state.tool === 'eraser') ? state.brushRadius : 0;
+      const targets = getHexesInRadius(hh.q, hh.r, rad);
+      for (const k of targets) {
+        const h = state.hexes.get(k);
+        const p = hexToPixel(h.q, h.r, r);
+        traceHex(ctx, p.x, p.y, r * 0.97);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = Math.max(1.5, 2.2 / state.zoom);
+        ctx.stroke();
+      }
+    }
+    if (state.selectedKey && state.hexes.has(state.selectedKey)) {
+      const sh = state.hexes.get(state.selectedKey);
+      const p = hexToPixel(sh.q, sh.r, r);
+      traceHex(ctx, p.x, p.y, r * 0.95);
+      ctx.strokeStyle = '#e0a84b';
+      ctx.lineWidth = Math.max(2.2, 3.2 / state.zoom);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function screenToWorld(sx, sy) {
+    return {
+      x: (sx - viewW / 2 - state.camX) / state.zoom,
+      y: (sy - viewH / 2 - state.camY) / state.zoom
+    };
+  }
+
+  function fitMapToView() {
+    if (state.hexes.size === 0) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const h of state.hexes.values()) {
+      const p = hexToPixel(h.q, h.r, state.hexSize);
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    const pad = state.hexSize * 2.5;
+    const mw = (maxX - minX) + pad * 2;
+    const mh = (maxY - minY) + pad * 2;
+    const z = Math.min(viewW / mw, viewH / mh, 1.5);
+    state.zoom = Math.max(0.28, z);
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+    state.camX = -midX * state.zoom;
+    state.camY = -midY * state.zoom;
+    updateZoomChip();
+    render();
+  }
+
+  function updateZoomChip() {
+    document.getElementById('zoom-pct').textContent = `${Math.round(state.zoom * 100)}%`;
+  }
+
+  /* =====================================================================
+     9. UNDO / REDO & LOCAL STORAGE
+     ===================================================================== */
+  function serializeMap() {
+    return {
+      version: 2,
+      cols: state.cols,
+      rows: state.rows,
+      orientation: state.orientation,
+      hexes: [...state.hexes.entries()],
+      borderRivers: [...state.borderRivers]
+    };
+  }
+  function loadMapData(data) {
+    if (!data || !Array.isArray(data.hexes) || !data.hexes.length) return false;
+    state.cols = data.cols || 32;
+    state.rows = data.rows || 22;
+    state.orientation = data.orientation === 'pointy' ? 'pointy' : 'flat';
+    state.hexes = new Map(data.hexes);
+    state.borderRivers = new Set(Array.isArray(data.borderRivers) ? data.borderRivers : []);
+    state.pathStart = null;
+    state.pathEnd = null;
+    state.currentPath = [];
+    document.getElementById('tog-orient').textContent = state.orientation === 'flat' ? 'Flat' : 'Pointy';
+    return true;
+  }
+  function snapshotMap() {
+    return JSON.stringify({
+      hexes: [...state.hexes.entries()],
+      borderRivers: [...state.borderRivers]
+    });
+  }
+  function pushUndo() {
+    state.undoStack.push(snapshotMap());
+    if (state.undoStack.length > state.maxHistory) state.undoStack.shift();
+    state.redoStack = [];
+    updateHistoryButtons();
+  }
+  function applySnapshot(jsonStr) {
+    const data = JSON.parse(jsonStr);
+    if (Array.isArray(data)) {
+      state.hexes = new Map(data);
+    } else {
+      state.hexes = new Map(data.hexes || []);
+      state.borderRivers = new Set(data.borderRivers || []);
+    }
+    updateDistribution();
+    updateInspector();
+    render();
+    saveToLocalStorage();
+  }
+  function undo() {
+    if (!state.undoStack.length) return;
+    state.redoStack.push(snapshotMap());
+    applySnapshot(state.undoStack.pop());
+    updateHistoryButtons();
+    toast('Undid last action');
+  }
+  function redo() {
+    if (!state.redoStack.length) return;
+    state.undoStack.push(snapshotMap());
+    applySnapshot(state.redoStack.pop());
+    updateHistoryButtons();
+    toast('Redid action');
+  }
+  function updateHistoryButtons() {
+    document.getElementById('btn-undo').disabled = state.undoStack.length === 0;
+    document.getElementById('btn-redo').disabled = state.redoStack.length === 0;
+  }
+
+  function saveToLocalStorage() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeMap()));
+    } catch (_) { /* ignore quota errors */ }
+  }
+  function loadFromLocalStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      return loadMapData(JSON.parse(raw));
+    } catch (_) { return false; }
+  }
+
+  /* =====================================================================
+     10. UI BUILDERS (Live Mini-Hex Previews, Inspector, Distribution)
+     ===================================================================== */
+  function renderMiniHex(cvs, biomeId, featureId) {
+    const c = cvs.getContext('2d');
+    const w = cvs.width, h = cvs.height;
+    c.clearRect(0, 0, w, h);
+    const r = Math.min(w, h) * 0.44;
+    traceHex(c, w / 2, h / 2, r, 'flat');
+    drawBiomeIllustration(c, biomeId, w / 2, h / 2, r, biomeId.length * 1337);
+    traceHex(c, w / 2, h / 2, r, 'flat');
+    c.strokeStyle = 'rgba(255,255,255,0.22)';
+    c.lineWidth = 1.5;
+    c.stroke();
+    if (featureId) drawFeatureIcon(c, featureId, w / 2, h / 2, r);
+  }
+
+  function buildBiomePalette(filter = '') {
+    const body = document.getElementById('left-biomes-body');
+    body.innerHTML = '';
+    const q = filter.trim().toLowerCase();
+    let count = 0;
+
+    for (const cat of BIOME_CATEGORIES) {
+      const items = BIOMES.filter(b => b.cat === cat && (!q || b.name.toLowerCase().includes(q) || b.cat.toLowerCase().includes(q)));
+      if (!items.length) continue;
+      count += items.length;
+
+      const hdr = document.createElement('div');
+      hdr.className = 'cat-header';
+      hdr.textContent = cat;
+      body.appendChild(hdr);
+
+      const grid = document.createElement('div');
+      grid.className = 'biome-grid';
+      for (const b of items) {
+        const card = document.createElement('button');
+        card.className = 'biome-card' + (state.activeBiome === b.id ? ' active' : '');
+        card.dataset.biome = b.id;
+
+        const mc = document.createElement('canvas');
+        mc.width = 68; mc.height = 68;
+        renderMiniHex(mc, b.id, null);
+
+        const meta = document.createElement('div');
+        meta.className = 'biome-meta';
+        meta.innerHTML = `
+          <div class="biome-name" title="${b.name}">${b.name}</div>
+          <div class="biome-pips">
+            <span class="pip ${b.passable ? 'mp' : 'imp'}">${b.passable ? b.mp + 'MP' : (b.water ? 'SEA' : 'BLK')}</span>
+            <span class="pip def">+${b.def}%</span>
+          </div>`;
+        card.append(mc, meta);
+        card.addEventListener('click', () => {
+          state.activeBiome = b.id;
+          setTool('paint');
+          body.querySelectorAll('.biome-card').forEach(el => el.classList.toggle('active', el.dataset.biome === b.id));
+        });
+        grid.appendChild(card);
+      }
+      body.appendChild(grid);
+    }
+    document.getElementById('palette-count').textContent = `${count} biome${count === 1 ? '' : 's'}`;
+  }
+
+  function buildFeaturePalette() {
+    const body = document.getElementById('left-features-body');
+    body.innerHTML = '';
+
+    const pathHdr = document.createElement('div');
+    pathHdr.className = 'cat-header';
+    pathHdr.textContent = 'Connected Paths';
+    body.appendChild(pathHdr);
+
+    const pGrid = document.createElement('div');
+    pGrid.className = 'feature-grid';
+    [
+      { id: 'road', label: 'Road Painter', color: '#d6c199' },
+      { id: 'river', label: 'River Painter', color: '#38bdf8' },
+      { id: 'border_river', label: 'Border River', color: '#7dd3fc' },
+      { id: 'eraser', label: 'Erase Overlays', color: '#fb7185' }
+    ].forEach(p => {
+      const btn = document.createElement('button');
+      btn.className = 'feature-card';
+      btn.innerHTML = `<span class="feature-icon" style="color:${p.color};font-weight:700;">•</span><span>${p.label}</span>`;
+      btn.addEventListener('click', () => setTool(p.id));
+      pGrid.appendChild(btn);
+    });
+    body.appendChild(pGrid);
+
+    for (const cat of ['Structures', 'Resources']) {
+      const hdr = document.createElement('div');
+      hdr.className = 'cat-header';
+      hdr.textContent = cat;
+      body.appendChild(hdr);
+
+      const grid = document.createElement('div');
+      grid.className = 'feature-grid';
+      for (const f of FEATURES.filter(x => x.cat === cat)) {
+        const card = document.createElement('button');
+        card.className = 'feature-card' + (state.activeFeature === f.id ? ' active' : '');
+        card.dataset.feature = f.id;
+        card.innerHTML = `<span class="feature-icon" style="color:${f.color};">◆</span><span>${f.name}</span>`;
+        card.addEventListener('click', () => {
+          state.activeFeature = f.id;
+          setTool('feature');
+          body.querySelectorAll('[data-feature]').forEach(el => el.classList.toggle('active', el.dataset.feature === f.id));
+        });
+        grid.appendChild(card);
+      }
+      body.appendChild(grid);
+    }
+  }
+
+  function updateInspector() {
+    const key = state.selectedKey;
+    const h = key ? state.hexes.get(key) : null;
+    const coordsEl = document.getElementById('insp-coords');
+    const nameEl = document.getElementById('insp-biome-name');
+    const catEl = document.getElementById('insp-biome-cat');
+    const featEl = document.getElementById('insp-feature-label');
+    const prev = document.getElementById('insp-preview');
+    const nameInput = document.getElementById('insp-name-input');
+    const notesInput = document.getElementById('insp-notes-input');
+
+    if (!h) {
+      coordsEl.textContent = '–';
+      nameEl.textContent = 'No Hex Selected';
+      catEl.textContent = 'Click a hex to inspect';
+      featEl.textContent = '';
+      ['st-mp', 'st-def', 'st-vis', 'st-food', 'st-prod', 'st-trade'].forEach(id => document.getElementById(id).textContent = '–');
+      nameInput.value = ''; notesInput.value = '';
+      prev.getContext('2d').clearRect(0, 0, prev.width, prev.height);
+      return;
+    }
+
+    const b = BIOME_MAP[h.biome];
+    coordsEl.textContent = `${h.q}, ${h.r}`;
+    nameEl.textContent = h.name ? `${h.name}` : b.name;
+    catEl.textContent = `${b.name} · ${b.cat}`;
+    featEl.textContent = h.feature ? `Feature: ${FEATURE_MAP[h.feature].name}` : '';
+    renderMiniHex(prev, h.biome, h.feature);
+
+    document.getElementById('st-mp').textContent = b.passable ? b.mp : (b.water ? 'SEA' : 'BLK');
+    document.getElementById('st-def').textContent = `+${b.def}%`;
+    document.getElementById('st-vis').textContent = b.vis;
+    document.getElementById('st-food').textContent = b.food;
+    document.getElementById('st-prod').textContent = b.prod;
+    document.getElementById('st-trade').textContent = b.trade;
+    nameInput.value = h.name || '';
+    notesInput.value = h.notes || '';
+  }
+
+  function updateHoverChip(key) {
+    const chip = document.getElementById('hover-chip');
+    const h = key ? state.hexes.get(key) : null;
+    if (!h) {
+      chip.innerHTML = `<span style="color:var(--text-muted);">Hover a hex to inspect</span>`;
+      return;
+    }
+    const b = BIOME_MAP[h.biome];
+    chip.innerHTML = `
+      <span class="coord-badge">${h.q},${h.r}</span>
+      <span style="font-weight:600;">${h.name || b.name}</span>
+      <span style="color:var(--sky);font-family:var(--mono);">${b.passable ? b.mp + ' MP' : (b.water ? 'Water' : 'Impassable')}</span>
+      <span style="color:var(--emerald);font-family:var(--mono);">+${b.def}% DEF</span>
+      ${h.feature ? `<span style="color:var(--accent);">★ ${FEATURE_MAP[h.feature].name}</span>` : ''}`;
+  }
+
+  function updateDistribution() {
+    const counts = {};
+    for (const h of state.hexes.values()) counts[h.biome] = (counts[h.biome] || 0) + 1;
+    const total = state.hexes.size || 1;
+    document.getElementById('dist-total').textContent = `${state.hexes.size} hexes`;
+
+    const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    const chart = document.getElementById('dist-chart');
+    chart.innerHTML = sorted.slice(0, 10).map(([id, cnt]) => {
+      const b = BIOME_MAP[id];
+      const pct = ((cnt / total) * 100).toFixed(1);
+      return `<div class="dist-row">
+        <span class="dist-swatch" style="background:${b.color};"></span>
+        <span class="dist-name" title="${b.name}">${b.name}</span>
+        <div class="dist-bar-bg"><div class="dist-bar-fill" style="width:${pct}%;background:${b.color};"></div></div>
+        <span class="dist-pct">${pct}%</span>
+      </div>`;
+    }).join('');
+  }
+
+  function setTool(tool) {
+    state.tool = tool;
+    document.querySelectorAll('#tool-group [data-tool]').forEach(el => el.classList.toggle('active', el.dataset.tool === tool));
+    const wrap = document.getElementById('canvas-wrap');
+    wrap.className = tool === 'pan' ? 'pan-cursor' : (tool === 'select' ? 'select-cursor' : (tool === 'eyedropper' ? 'eyedrop-cursor' : ''));
+  }
+
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  /* =====================================================================
+     11. POINTER, DRAG, WHEEL & KEYBOARD INTERACTIONS
+     ===================================================================== */
+  let isPanning = false, isPainting = false, spaceHeld = false;
+  let lastMouse = { x: 0, y: 0 }, lastDragKey = null;
+
+  function applyToolAt(key, isDrag) {
+    const h = state.hexes.get(key);
+    if (!h) return;
+
+    if (state.tool === 'select' || state.tool === 'eyedropper') {
+      if (state.tool === 'eyedropper') {
+        state.activeBiome = h.biome;
+        buildBiomePalette(document.getElementById('biome-search').value);
+        setTool('paint');
+        toast(`Picked ${BIOME_MAP[h.biome].name}`);
+      }
+      state.selectedKey = key;
+      updateInspector();
+      render();
+      return;
+    }
+
+    if (state.tool === 'paint') {
+      const targets = getHexesInRadius(h.q, h.r, state.brushRadius);
+      for (const k of targets) state.hexes.get(k).biome = state.activeBiome;
+      state.selectedKey = key;
+      updateDistribution();
+      updateInspector();
+      render();
+    } else if (state.tool === 'fill' && !isDrag) {
+      const targetBiome = h.biome;
+      if (targetBiome === state.activeBiome) return;
+      const q = [key], seen = new Set([key]);
+      while (q.length) {
+        const ck = q.shift();
+        const ch = state.hexes.get(ck);
+        ch.biome = state.activeBiome;
+        for (const n of getNeighbors(ch.q, ch.r)) {
+          if (!seen.has(n.key) && n.hex.biome === targetBiome) {
+            seen.add(n.key); q.push(n.key);
+          }
+        }
+      }
+      updateDistribution();
+      updateInspector();
+      render();
+    } else if (state.tool === 'feature') {
+      h.feature = state.activeFeature;
+      state.selectedKey = key;
+      updateInspector();
+      render();
+    } else if (state.tool === 'eraser') {
+      const targets = getHexesInRadius(h.q, h.r, state.brushRadius);
+      const targetSet = new Set(targets);
+      for (const k of targets) {
+        const th = state.hexes.get(k);
+        th.feature = null; th.roads = []; th.rivers = [];
+      }
+      for (const ek of [...state.borderRivers]) {
+        const [kA, kB] = ek.split('|');
+        if (targetSet.has(kA) || targetSet.has(kB)) state.borderRivers.delete(ek);
+      }
+      updateInspector();
+      render();
+    } else if (state.tool === 'border_river' && state.hoverEdge) {
+      if (isDrag) {
+        state.borderRivers.add(state.hoverEdge.key);
+      } else {
+        if (state.borderRivers.has(state.hoverEdge.key)) state.borderRivers.delete(state.hoverEdge.key);
+        else state.borderRivers.add(state.hoverEdge.key);
+      }
+      render();
+    } else if ((state.tool === 'road' || state.tool === 'river') && isDrag && lastDragKey && lastDragKey !== key) {
+      connectEdge(lastDragKey, key, state.tool === 'road' ? 'roads' : 'rivers');
+      render();
+    } else if (state.tool === 'path' && !isDrag) {
+      if (!state.pathStart || (state.pathStart && state.pathEnd)) {
+        state.pathStart = key;
+        state.pathEnd = null;
+        state.currentPath = [];
+        document.getElementById('path-summary').innerHTML = `Start set to <b>${h.q},${h.r}</b>. Click a destination hex.`;
+      } else {
+        state.pathEnd = key;
+        recomputePath();
+      }
+      render();
+    }
+  }
+
+  function recomputePath() {
+    const el = document.getElementById('path-summary');
+    if (!state.pathStart || !state.pathEnd) {
+      state.currentPath = [];
+      state.pathCost = 0;
+      el.innerHTML = 'Switch to <b>Path Measure (P)</b> and click Start then Destination hexes.';
+      render();
+      return;
+    }
+    const res = findPath(state.pathStart, state.pathEnd, state.unitProfile);
+    state.currentPath = res.path;
+    state.pathCost = res.cost;
+    if (!res.path.length) {
+      el.innerHTML = `<span style="color:var(--rose);">No navigable route for ${UNIT_PROFILES[state.unitProfile].name}.</span>`;
+    } else {
+      el.innerHTML = `Route: <b>${res.path.length - 1} steps</b> · Cost: <b style="color:var(--accent);">${res.cost.toFixed(1)} MP</b> (${UNIT_PROFILES[state.unitProfile].name})`;
+    }
+    render();
+  }
+
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button === 1 || e.button === 2 || spaceHeld || state.tool === 'pan') {
+      isPanning = true;
+      lastMouse = { x: e.clientX - canvas.getBoundingClientRect().left, y: e.clientY - canvas.getBoundingClientRect().top };
+      document.getElementById('canvas-wrap').classList.add('panning');
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const { q, r } = pixelToHex(w.x, w.y);
+    const key = keyOf(q, r);
+    if (!state.hexes.has(key)) return;
+
+    if (e.altKey) {
+      state.activeBiome = state.hexes.get(key).biome;
+      buildBiomePalette(document.getElementById('biome-search').value);
+      toast(`Picked ${BIOME_MAP[state.activeBiome].name}`);
+      return;
+    }
+
+    if (['paint', 'fill', 'feature', 'eraser', 'road', 'river', 'border_river'].includes(state.tool)) {
+      pushUndo();
+    }
+    isPainting = true;
+    lastDragKey = key;
+    if (state.tool === 'border_river') {
+      state.hoverEdge = findNearestHexEdge(w.x, w.y);
+    }
+    applyToolAt(key, false);
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+
+    if (isPanning) {
+      state.camX += sx - lastMouse.x;
+      state.camY += sy - lastMouse.y;
+      lastMouse = { x: sx, y: sy };
+      render();
+      return;
+    }
+
+    lastMouse = { x: sx, y: sy };
+    const w = screenToWorld(sx, sy);
+
+    if (state.tool === 'border_river') {
+      const edge = findNearestHexEdge(w.x, w.y);
+      const prevKey = state.hoverEdge ? state.hoverEdge.key : null;
+      const nextKey = edge ? edge.key : null;
+      state.hoverEdge = edge;
+      state.hoverKey = edge ? edge.hexKey : null;
+      if (state.hoverKey) updateHoverChip(state.hoverKey);
+      if (nextKey !== prevKey) {
+        if (isPainting && edge) applyToolAt(edge.hexKey, true);
+        else render();
+      }
+      return;
+    } else {
+      state.hoverEdge = null;
+    }
+
+    const { q, r } = pixelToHex(w.x, w.y);
+    const key = keyOf(q, r);
+
+    if (key !== state.hoverKey) {
+      state.hoverKey = state.hexes.has(key) ? key : null;
+      updateHoverChip(state.hoverKey);
+      if (isPainting && state.hoverKey && ['paint', 'eraser', 'road', 'river'].includes(state.tool)) {
+        applyToolAt(state.hoverKey, true);
+        lastDragKey = state.hoverKey;
+      } else {
+        render();
+      }
+    }
+  });
+
+  const endPointer = () => {
+    if (isPainting) saveToLocalStorage();
+    isPanning = false;
+    isPainting = false;
+    lastDragKey = null;
+    document.getElementById('canvas-wrap').classList.remove('panning');
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const before = screenToWorld(sx, sy);
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    state.zoom = Math.max(0.28, Math.min(3.5, state.zoom * factor));
+    state.camX = sx - viewW / 2 - before.x * state.zoom;
+    state.camY = sy - viewH / 2 - before.y * state.zoom;
+    updateZoomChip();
+    render();
+  }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+    if (e.code === 'Space') { spaceHeld = true; document.getElementById('canvas-wrap').classList.add('pan-cursor'); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    const map = { b: 'paint', v: 'select', g: 'fill', i: 'eyedropper', f: 'feature', r: 'road', w: 'river', t: 'border_river', e: 'eraser', p: 'path', h: 'pan' };
+    const t = map[e.key.toLowerCase()];
+    if (t) setTool(t);
+  });
+  window.addEventListener('keyup', e => {
+    if (e.code === 'Space') { spaceHeld = false; if (state.tool !== 'pan') document.getElementById('canvas-wrap').classList.remove('pan-cursor'); }
+  });
+
+  /* =====================================================================
+     12. WIRE CONTROLS, MODALS & EXPORTS
+     ===================================================================== */
+  document.querySelectorAll('#tool-group [data-tool]').forEach(btn => btn.addEventListener('click', () => setTool(btn.dataset.tool)));
+  document.querySelectorAll('#brush-group [data-brush]').forEach(btn => btn.addEventListener('click', () => {
+    state.brushRadius = Number(btn.dataset.brush);
+    document.querySelectorAll('#brush-group [data-brush]').forEach(el => el.classList.toggle('active', el === btn));
+  }));
+
+  document.getElementById('btn-undo').addEventListener('click', undo);
+  document.getElementById('btn-redo').addEventListener('click', redo);
+  document.getElementById('btn-fit').addEventListener('click', fitMapToView);
+  document.getElementById('btn-zoom-in').addEventListener('click', () => { state.zoom = Math.min(3.5, state.zoom * 1.2); updateZoomChip(); render(); });
+  document.getElementById('btn-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.28, state.zoom / 1.2); updateZoomChip(); render(); });
+
+  const bindToggle = (id, prop) => {
+    const el = document.getElementById(id);
+    el.addEventListener('click', () => {
+      state[prop] = !state[prop];
+      el.classList.toggle('toggle-on', state[prop]);
+      render();
+    });
+  };
+  bindToggle('tog-grid', 'showGrid');
+  bindToggle('tog-coords', 'showCoords');
+  bindToggle('tog-relief', 'showRelief');
+  bindToggle('tog-features', 'showFeatures');
+  bindToggle('tog-sight', 'showSight');
+
+  document.getElementById('tog-orient').addEventListener('click', e => {
+    state.orientation = state.orientation === 'flat' ? 'pointy' : 'flat';
+    e.target.textContent = state.orientation === 'flat' ? 'Flat' : 'Pointy';
+    fitMapToView();
+    saveToLocalStorage();
+  });
+
+  document.getElementById('btn-toggle-left').addEventListener('click', () => {
+    document.getElementById('left-panel').classList.toggle('collapsed');
+    setTimeout(resizeCanvas, 210);
+  });
+  document.getElementById('btn-toggle-right').addEventListener('click', () => {
+    document.getElementById('right-panel').classList.toggle('collapsed');
+    setTimeout(resizeCanvas, 210);
+  });
+
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+      const isBiomes = tab.dataset.tab === 'biomes';
+      document.getElementById('biome-search-wrap').style.display = isBiomes ? 'block' : 'none';
+      document.getElementById('left-biomes-body').style.display = isBiomes ? 'block' : 'none';
+      document.getElementById('left-features-body').style.display = isBiomes ? 'none' : 'block';
+    });
+  });
+
+  document.getElementById('biome-search').addEventListener('input', e => buildBiomePalette(e.target.value));
+
+  document.getElementById('insp-name-input').addEventListener('input', e => {
+    const h = state.selectedKey ? state.hexes.get(state.selectedKey) : null;
+    if (!h) return;
+    h.name = e.target.value;
+    render(); saveToLocalStorage();
+  });
+  document.getElementById('insp-notes-input').addEventListener('input', e => {
+    const h = state.selectedKey ? state.hexes.get(state.selectedKey) : null;
+    if (!h) return;
+    h.notes = e.target.value;
+    saveToLocalStorage();
+  });
+
+  document.getElementById('unit-profile').addEventListener('change', e => {
+    state.unitProfile = e.target.value;
+    recomputePath();
+  });
+  document.getElementById('btn-clear-path').addEventListener('click', () => {
+    state.pathStart = null;
+    state.pathEnd = null;
+    recomputePath();
+  });
+
+  // Procedural Generator Modal
+  const genModal = document.getElementById('gen-modal');
+  document.getElementById('btn-generate').addEventListener('click', () => genModal.classList.add('open'));
+  document.getElementById('gen-close').addEventListener('click', () => genModal.classList.remove('open'));
+  document.getElementById('gen-cancel').addEventListener('click', () => genModal.classList.remove('open'));
+  document.getElementById('gen-rand-seed').addEventListener('click', () => {
+    document.getElementById('gen-seed').value = Math.floor(Math.random() * 99999);
+  });
+  [['gen-elev', 'val-elev'], ['gen-moist', 'val-moist'], ['gen-temp', 'val-temp'], ['gen-forest', 'val-forest']].forEach(([inp, lbl]) => {
+    document.getElementById(inp).addEventListener('input', e => {
+      document.getElementById(lbl).textContent = Number(e.target.value).toFixed(2);
+    });
+  });
+  document.getElementById('gen-apply').addEventListener('click', () => {
+    const [cols, rows] = document.getElementById('gen-size').value.split('x').map(Number);
+    pushUndo();
+    generateMap({
+      cols,
+      rows,
+      seed: Number(document.getElementById('gen-seed').value) || 4207,
+      preset: document.getElementById('gen-preset').value,
+      elevBias: Number(document.getElementById('gen-elev').value),
+      moistBias: Number(document.getElementById('gen-moist').value),
+      tempBias: Number(document.getElementById('gen-temp').value),
+      forestBias: Number(document.getElementById('gen-forest').value)
+    });
+    genModal.classList.remove('open');
+    toast('Generated new world');
+  });
+
+  // Save / Load Modal (replaces clipped dropdown)
+  const saveModal = document.getElementById('save-modal');
+  const saveTextarea = document.getElementById('save-json-textarea');
+  const openSaveModal = () => {
+    saveTextarea.value = JSON.stringify(serializeMap(), null, 2);
+    saveModal.classList.add('open');
+  };
+  const closeSaveModal = () => saveModal.classList.remove('open');
+
+  document.getElementById('btn-save-modal').addEventListener('click', openSaveModal);
+  document.getElementById('save-close').addEventListener('click', closeSaveModal);
+  document.getElementById('save-done').addEventListener('click', closeSaveModal);
+  saveModal.addEventListener('click', e => { if (e.target === saveModal) closeSaveModal(); });
+  genModal.addEventListener('click', e => { if (e.target === genModal) genModal.classList.remove('open'); });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeSaveModal(); genModal.classList.remove('open'); }
+  });
+
+  function importJsonString(raw) {
+    try {
+      const data = JSON.parse(raw);
+      pushUndo();
+      if (!loadMapData(data)) { toast('Invalid map JSON structure'); return; }
+      fitMapToView();
+      updateDistribution();
+      updateInspector();
+      saveToLocalStorage();
+      closeSaveModal();
+      toast('Loaded map JSON');
+    } catch (_) {
+      toast('Invalid JSON file or syntax');
+    }
+  }
+
+  document.getElementById('act-export-png').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = 'hexforge-map.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    toast('Exported PNG image');
+  });
+  document.getElementById('act-export-json').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(serializeMap(), null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.download = 'hexforge-map.json';
+    link.href = URL.createObjectURL(blob);
+    link.click();
+    toast('Exported map JSON');
+  });
+  document.getElementById('act-copy-json').addEventListener('click', () => {
+    saveTextarea.select();
+    const ok = document.execCommand('copy');
+    toast(ok ? 'Copied JSON to clipboard' : 'Select text and press Ctrl+C');
+  });
+  document.getElementById('act-load-json-text').addEventListener('click', () => {
+    importJsonString(saveTextarea.value);
+  });
+
+  const fileInput = document.getElementById('json-file-input');
+  document.getElementById('act-import-json').addEventListener('click', () => fileInput.click());
+  const dropZone = document.getElementById('json-drop-zone');
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => importJsonString(ev.target.result);
+    reader.readAsText(file);
+  });
+
+  fileInput.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => importJsonString(ev.target.result);
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+  document.getElementById('act-new-blank').addEventListener('click', () => {
+    pushUndo();
+    for (const h of state.hexes.values()) {
+      h.biome = 'meadow'; h.feature = null; h.roads = []; h.rivers = []; h.name = ''; h.notes = '';
+    }
+    state.borderRivers.clear();
+    updateDistribution(); updateInspector(); render(); saveToLocalStorage();
+    closeSaveModal();
+    toast('Cleared to blank meadow map');
+  });
+  document.getElementById('act-reset-showcase').addEventListener('click', () => {
+    pushUndo();
+    generateMap({ cols: 32, rows: 22, seed: 4207, preset: 'continents', elevBias: 0.02, moistBias: 0.05, tempBias: 0.0, forestBias: 0.12 });
+    closeSaveModal();
+    toast('Reset to showcase map');
+  });
+
+  /* =====================================================================
+     13. BOOTSTRAP
+     ===================================================================== */
+  window.addEventListener('resize', resizeCanvas);
+  buildBiomePalette();
+  buildFeaturePalette();
+  resizeCanvas();
+
+  if (loadFromLocalStorage()) {
+    fitMapToView();
+    updateDistribution();
+  } else {
+    generateMap({ cols: 32, rows: 22, seed: 4207, preset: 'continents', elevBias: 0.02, moistBias: 0.05, tempBias: 0.0, forestBias: 0.12 });
+  }
+})();
+</script>
+</body>
+</html>
